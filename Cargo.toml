@@ -1,0 +1,38 @@
+[package]
+name = "rust-agent-harness"
+version = "1.1.0"
+edition = "2021"
+description = "Rust AI Agent Harness (CLI) — deterministic, secure, crash-recoverable code editing agent harness"
+license = "MIT"
+
+[[bin]]
+name = "agent"
+path = "src/main.rs"
+
+[lib]
+name = "harness"
+path = "src/lib.rs"
+
+[dependencies]
+clap = { version = "4", features = ["derive", "env"] }
+tokio = { version = "1", features = ["full"] }
+tokio-util = { version = "0.7", features = ["rt"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "1"
+rusqlite = { version = "0.37", features = ["bundled"] }
+sha2 = "0.10"
+chrono = { version = "0.4", features = ["serde"] }
+uuid = { version = "1", features = ["v4"] }
+thiserror = "2"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "rustls-tls"] }
+rand = "0.8"
+regex = "1"
+ignore = "0.4"
+dirs = "7"
+libc = "0.2"
+
+[dev-dependencies]
+tempfile = "3"
