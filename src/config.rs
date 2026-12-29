@@ -303,6 +303,42 @@ impl Default for StorageConfig {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct InteractiveConfig {
+    /// Render style for `agent chat`: `plain` (current log style) or `pretty`.
+    pub ui: String,
+    /// `auto` | `always` | `never` (also honours the `NO_COLOR` env var).
+    pub color: String,
+    /// Animated spinner while waiting for the first streamed token.
+    pub spinner: bool,
+    /// Allow multi-line prompts (Ctrl+J inserts a newline, Enter submits).
+    pub multiline: bool,
+    /// Key that inserts a newline in multi-line prompts:
+    /// `ctrl+j` (default, like Goose) | `alt+enter` | `backslash-enter`.
+    pub newline_key: String,
+    /// Maximum number of prompt-history entries kept.
+    pub history_size: usize,
+    /// Prompt history file; empty = default XDG path.
+    pub history_file: String,
+    /// Print a per-episode usage footer (turns, tokens, cost).
+    pub show_usage_footer: bool,
+}
+
+impl Default for InteractiveConfig {
+    fn default() -> Self {
+        Self {
+            ui: "pretty".into(),
+            color: "auto".into(),
+            spinner: true,
+            multiline: true,
+            newline_key: "ctrl+j".into(),
+            history_size: 1000,
+            history_file: String::new(),
+            show_usage_footer: true,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Config {
     pub mode: ApprovalMode,
     pub max_turns: u32,
@@ -318,6 +354,7 @@ pub struct Config {
     pub observability: ObservabilityConfig,
     pub mcp: McpConfig,
     pub storage: StorageConfig,
+    pub interactive: InteractiveConfig,
 }
 
 impl Default for Config {
@@ -339,6 +376,7 @@ impl Default for Config {
             observability: ObservabilityConfig::default(),
             mcp: McpConfig::default(),
             storage: StorageConfig::default(),
+            interactive: InteractiveConfig::default(),
         }
     }
 }
@@ -619,6 +657,27 @@ pub fn validate(c: &Config) -> Result<()> {
             "provider.model must not be empty".into(),
         ));
     }
+    if !matches!(c.interactive.ui.as_str(), "plain" | "pretty") {
+        return Err(HarnessError::Config(format!(
+            "interactive.ui must be 'plain' or 'pretty' (got '{}')",
+            c.interactive.ui
+        )));
+    }
+    if !matches!(c.interactive.color.as_str(), "auto" | "always" | "never") {
+        return Err(HarnessError::Config(format!(
+            "interactive.color must be 'auto', 'always' or 'never' (got '{}')",
+            c.interactive.color
+        )));
+    }
+    if !matches!(
+        c.interactive.newline_key.as_str(),
+        "ctrl+j" | "alt+enter" | "backslash-enter"
+    ) {
+        return Err(HarnessError::Config(format!(
+            "interactive.newline_key must be 'ctrl+j', 'alt+enter' or 'backslash-enter' (got '{}')",
+            c.interactive.newline_key
+        )));
+    }
     for srv in &c.mcp.servers {
         if srv.name.trim().is_empty() {
             return Err(HarnessError::Config(
@@ -719,6 +778,16 @@ log_retention_days = 14
 [storage]
 db_path = ".agent/state.db"
 staging_dir = ".agent/staging"
+
+[interactive]
+ui = "pretty"                 # plain | pretty
+color = "auto"                # auto | always | never
+spinner = true
+multiline = true              # Enter submits, Ctrl+J inserts a newline
+newline_key = "ctrl+j"        # ctrl+j | alt+enter | backslash-enter
+history_size = 1000
+history_file = ""             # empty = ~/.local/share/agent/history
+show_usage_footer = true
 
 # MCP servers must be listed here (allowlist) before they can be started.
 # [[mcp.servers]]

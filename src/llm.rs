@@ -1108,6 +1108,11 @@ impl ModelRouter {
         self.usage.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
+    /// Restore accumulated usage (used when swapping the provider at runtime).
+    pub fn set_usage(&self, usage: Usage) {
+        *self.usage.lock().unwrap_or_else(|e| e.into_inner()) = usage;
+    }
+
     pub fn budget_exceeded(&self) -> Option<String> {
         let u = self.usage();
         if let Some(max) = self.budget.max_input_tokens {

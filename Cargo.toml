@@ -1,6 +1,6 @@
 [package]
 name = "rust-agent-harness"
-version = "1.1.0"
+version = "1.2.0"
 edition = "2021"
 description = "Rust AI Agent Harness (CLI) — deterministic, secure, crash-recoverable code editing agent harness"
 license = "MIT"
@@ -33,6 +33,7 @@ regex = "1"
 ignore = "0.4"
 dirs = "7"
 libc = "0.2"
+rustyline = "19"
 
 [dev-dependencies]
 tempfile = "3"

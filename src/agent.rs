@@ -315,6 +315,50 @@ impl Ui {
 }
 
 // ---------------------------------------------------------------------------
+// Cancellation handle
+// ---------------------------------------------------------------------------
+
+/// Shareable handle to the cancellation token of the *current* run/episode.
+///
+/// One-shot runs use a single token for the whole process. Interactive chat
+/// swaps in a fresh token per episode while signal handlers keep a clone of
+/// this handle, so Ctrl+C only cancels the active episode instead of killing
+/// the REPL.
+#[derive(Clone, Debug)]
+pub struct CancelHandle {
+    inner: Arc<std::sync::Mutex<CancellationToken>>,
+}
+
+impl CancelHandle {
+    pub fn new(token: CancellationToken) -> Self {
+        Self {
+            inner: Arc::new(std::sync::Mutex::new(token)),
+        }
+    }
+
+    /// Current token (cloned; cancelling the clone cancels the active episode).
+    pub fn current(&self) -> CancellationToken {
+        self.inner.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    /// Install a fresh token for the next episode. Returns it for convenience.
+    pub fn reset(&self) -> CancellationToken {
+        let token = CancellationToken::new();
+        *self.inner.lock().unwrap_or_else(|e| e.into_inner()) = token.clone();
+        token
+    }
+
+    /// Cancel whatever is currently running.
+    pub fn cancel(&self) {
+        self.current().cancel();
+    }
+
+    pub fn is_cancelled(&self) -> bool {
+        self.current().is_cancelled()
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Runner
 // ---------------------------------------------------------------------------
 
@@ -329,7 +373,7 @@ pub struct Agent {
     pub router: Arc<ModelRouter>,
     pub mcp: McpHub,
     pub approver: Arc<dyn Approver>,
-    pub cancel: CancellationToken,
+    pub cancel: CancelHandle,
     pub ui: Ui,
     pub otlp: OtlpExporter,
 }
@@ -375,7 +419,17 @@ impl RunOutcome {
 
 struct SessionCtx {
     session_id: String,
+    /// Turns used inside the current episode (budget counter, resets per prompt).
     turn: u32,
+    /// Monotonic turn sequence across the whole session (used as DB `turn_id`).
+    turn_seq: u32,
+    /// Episode (user prompt) index within a chat session (1-based).
+    episode: u32,
+    /// True for chat sessions: an episode finishing returns to `awaiting_input`
+    /// instead of finalizing the session.
+    chat: bool,
+    /// Prompt of the active episode (used for memory retrieval).
+    current_prompt: String,
     messages: Vec<ChatMessage>,
     completed_calls: HashSet<String>,
     validation_retries: u32,
@@ -447,7 +501,7 @@ impl Agent {
             router,
             mcp,
             approver,
-            cancel,
+            cancel: CancelHandle::new(cancel),
             ui,
             otlp,
         })
@@ -459,7 +513,7 @@ impl Agent {
             repo_root: self.repo_root.clone(),
             config: Arc::new(self.config.clone()),
             redactor: self.redactor.clone(),
-            cancel: self.cancel.clone(),
+            cancel: self.cancel.current(),
         }
     }
 
@@ -559,6 +613,10 @@ impl Agent {
         let mut sctx = SessionCtx {
             session_id: session_id.clone(),
             turn: 0,
+            turn_seq: 0,
+            episode: 1,
+            chat: false,
+            current_prompt: opts.prompt.clone(),
             messages: vec![
                 ChatMessage::system(system),
                 ChatMessage::user(opts.prompt.clone()),
@@ -586,6 +644,12 @@ impl Agent {
         if session.status == "completed" {
             return Err(HarnessError::Usage(format!(
                 "session '{}' is already completed; use `agent replay {}` to inspect it",
+                session_id, session_id
+            )));
+        }
+        if session.kind == "chat" && session.status == "awaiting_input" {
+            return Err(HarnessError::Usage(format!(
+                "session '{}' is a chat session waiting for input; continue it with `agent chat --session {}`",
                 session_id, session_id
             )));
         }
@@ -665,9 +729,18 @@ impl Agent {
         // --- Crash recovery: reconcile tool calls that were in flight ---------
         self.reconcile_inflight_tools(&session_id, turn, &mut messages, opts.approve_pending)
             .await?;
+        let episode = snapshot
+            .get("episode")
+            .and_then(|v| v.as_u64())
+            .unwrap_or(1) as u32;
+        let current_prompt = first_user_prompt(&messages);
         let mut sctx = SessionCtx {
             session_id: session_id.clone(),
             turn,
+            turn_seq: turn,
+            episode,
+            chat: session.kind == "chat",
+            current_prompt,
             messages,
             completed_calls,
             validation_retries,
@@ -688,6 +761,328 @@ impl Agent {
         };
         let mut sm = StateMachine::from_state(state);
         self.drive(&mut sm, &mut sctx, max_turns).await
+    }
+
+    // ------------------------------------------------------------------ chat / episodes
+
+    /// Resolve the chat session to use: continue an explicit `--session`,
+    /// continue the latest chat session for this repo (`--continue`), or
+    /// create a fresh one.
+    pub fn open_chat_session(
+        &self,
+        session_id: Option<&str>,
+        continue_last: bool,
+        max_turns: u32,
+    ) -> Result<String> {
+        if let Some(id) = session_id {
+            let s = self
+                .store
+                .get_session(id)?
+                .ok_or_else(|| HarnessError::Usage(format!("session '{}' not found", id)))?;
+            if s.repo_hash != self.repo_hash {
+                return Err(HarnessError::security(
+                    "REPO_MISMATCH",
+                    format!(
+                        "session '{}' belongs to a different repository (repo_hash mismatch)",
+                        id
+                    ),
+                ));
+            }
+            if s.kind != "chat" {
+                return Err(HarnessError::Usage(format!(
+                    "session '{}' is not a chat session (kind={})",
+                    id, s.kind
+                )));
+            }
+            return Ok(s.session_id);
+        }
+        if continue_last {
+            let s = self
+                .store
+                .latest_chat_session(&self.repo_hash)?
+                .ok_or_else(|| {
+                    HarnessError::Usage(
+                        "no chat session found for this repository; run `agent chat` to start one"
+                            .into(),
+                    )
+                })?;
+            return Ok(s.session_id);
+        }
+        let id = random_id("ses");
+        self.store.create_chat_session(
+            &id,
+            &self.repo_hash,
+            &self.repo_root.to_string_lossy(),
+            &self.config.mode.to_string(),
+            Some(self.router.primary().kind()),
+            Some(self.router.primary().model()),
+            max_turns,
+        )?;
+        self.append_event(
+            &id,
+            None,
+            EV_SESSION_STARTED,
+            None,
+            Some("awaiting_input"),
+            json!({
+                "prompt": "",
+                "mode": self.config.mode.to_string(),
+                "provider": self.router.primary().kind(),
+                "model": self.router.primary().model(),
+                "max_turns": max_turns,
+                "repo_hash": self.repo_hash,
+                "kind": "chat",
+            }),
+        )?;
+        Ok(id)
+    }
+
+    /// Run one episode (one user prompt → final answer/cancel/fail) inside a
+    /// chat session, continuing from the latest checkpoint history. The session
+    /// stays alive in `awaiting_input` afterwards.
+    pub async fn continue_episode(
+        &self,
+        session_id: &str,
+        prompt: &str,
+        max_turns: Option<u32>,
+        approve_pending: bool,
+    ) -> Result<RunOutcome> {
+        let _ = self.store.prune_expired_memory();
+        let session = self
+            .store
+            .get_session(session_id)?
+            .ok_or_else(|| HarnessError::Usage(format!("session '{}' not found", session_id)))?;
+        if session.repo_hash != self.repo_hash {
+            return Err(HarnessError::security(
+                "REPO_MISMATCH",
+                format!(
+                    "session '{}' belongs to a different repository (repo_hash mismatch)",
+                    session_id
+                ),
+            ));
+        }
+        if session.kind != "chat" {
+            return Err(HarnessError::Usage(format!(
+                "session '{}' is not a chat session; use `agent resume {}`",
+                session_id, session_id
+            )));
+        }
+
+        let cp = self.store.latest_checkpoint(session_id)?;
+        let (mut messages, completed_calls, validation_retries, turn_seq, episode) = match &cp {
+            Some(cp) => {
+                let snapshot = &cp.snapshot;
+                let messages: Vec<ChatMessage> = snapshot
+                    .get("history")
+                    .cloned()
+                    .and_then(|v| serde_json::from_value(v).ok())
+                    .unwrap_or_default();
+                let turn_seq = snapshot
+                    .get("turn_seq")
+                    .and_then(|v| v.as_u64())
+                    .or_else(|| snapshot.get("turn").and_then(|v| v.as_u64()))
+                    .unwrap_or(session.turn as u64) as u32;
+                let completed_calls: HashSet<String> = snapshot
+                    .get("completed_tool_calls")
+                    .and_then(|v| v.as_array())
+                    .map(|a| {
+                        a.iter()
+                            .filter_map(|x| x.as_str().map(|s| s.to_string()))
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                let validation_retries = snapshot
+                    .get("validation_retries")
+                    .and_then(|v| v.as_u64())
+                    .unwrap_or(0) as u32;
+                let prev_episode = snapshot
+                    .get("episode")
+                    .and_then(|v| v.as_u64())
+                    .unwrap_or(0) as u32;
+                (
+                    messages,
+                    completed_calls,
+                    validation_retries,
+                    turn_seq,
+                    prev_episode + 1,
+                )
+            }
+            None => (Vec::new(), HashSet::new(), 0, 0u32, 1u32),
+        };
+
+        // A previous process may have crashed mid-episode (`running`): reconcile
+        // in-flight tool calls before continuing the conversation.
+        if session.status == "running" && cp.is_some() {
+            self.reconcile_inflight_tools(session_id, turn_seq, &mut messages, approve_pending)
+                .await?;
+        }
+
+        // Drop dangling tool calls left behind by a previous failed/cancelled
+        // episode (e.g. approval denied before the tool result was recorded),
+        // otherwise the next episode would re-execute them as "pending".
+        messages = crate::memory::fix_tool_pairing(messages);
+
+        // Refresh the leading system prompt (memory retrieval uses this prompt).
+        let system = self.system_prompt(prompt);
+        match messages.first_mut() {
+            Some(m) if m.role == Role::System => *m = ChatMessage::system(system),
+            _ => messages.insert(0, ChatMessage::system(system)),
+        }
+        messages.push(ChatMessage::user(prompt.to_string()));
+
+        if session.prompt.is_empty() {
+            self.store.update_session_prompt(session_id, prompt)?;
+        }
+        self.store.update_session_status(session_id, "running")?;
+        self.append_event(
+            session_id,
+            Some(turn_seq),
+            EV_CHAT_PROMPT,
+            None,
+            Some("running"),
+            json!({
+                "episode": episode,
+                "prompt": prompt,
+                "mode": self.config.mode.to_string(),
+                "provider": self.router.primary().kind(),
+                "model": self.router.primary().model(),
+            }),
+        )?;
+
+        let max_turns = max_turns.unwrap_or(session.max_turns);
+        let mut sctx = SessionCtx {
+            session_id: session_id.to_string(),
+            turn: 0,
+            turn_seq,
+            episode,
+            chat: true,
+            current_prompt: prompt.to_string(),
+            messages,
+            completed_calls,
+            validation_retries,
+            final_answer: None,
+        };
+        let mut sm = StateMachine::new();
+        self.checkpoint(&mut sm, &sctx, State::Idle)?;
+        self.drive(&mut sm, &mut sctx, max_turns).await
+    }
+
+    /// Finalize a chat session (`/exit` or EOF).
+    pub fn close_chat_session(&self, session_id: &str) -> Result<()> {
+        let Some(session) = self.store.get_session(session_id)? else {
+            return Ok(());
+        };
+        if session.status == "completed" {
+            return Ok(());
+        }
+        let episodes = self
+            .store
+            .latest_checkpoint(session_id)?
+            .and_then(|c| c.snapshot.get("episode").and_then(|v| v.as_u64()))
+            .unwrap_or(0);
+        self.store.finalize_session(session_id, "completed", None)?;
+        self.append_event(
+            session_id,
+            Some(session.turn),
+            EV_SESSION_COMPLETED,
+            None,
+            Some("completed"),
+            json!({"exit_code": EXIT_OK, "episodes": episodes, "kind": "chat"}),
+        )?;
+        Ok(())
+    }
+
+    /// Force context compaction on the latest checkpoint (used by `/compact`).
+    pub fn force_compact(&self, session_id: &str) -> Result<(usize, usize)> {
+        let cp = self.store.latest_checkpoint(session_id)?.ok_or_else(|| {
+            HarnessError::Usage(format!(
+                "session '{}' has no conversation history yet",
+                session_id
+            ))
+        })?;
+        let snapshot = cp.snapshot.clone();
+        let messages: Vec<ChatMessage> = snapshot
+            .get("history")
+            .cloned()
+            .and_then(|v| serde_json::from_value(v).ok())
+            .unwrap_or_default();
+        let before = messages.len();
+        let cur_prompt = snapshot
+            .get("current_prompt")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string();
+        let mut ctx = WorkingContext::new(
+            self.system_prompt(&cur_prompt),
+            self.config.effective_context_tokens(),
+            self.config.context.compaction_threshold,
+        );
+        ctx.messages = messages;
+        if !ctx.compact() {
+            return Ok((before, before));
+        }
+        let after = ctx.messages.len();
+        let turn_seq = snapshot
+            .get("turn_seq")
+            .and_then(|v| v.as_u64())
+            .or_else(|| snapshot.get("turn").and_then(|v| v.as_u64()))
+            .unwrap_or(0) as u32;
+        let mut new_snapshot = snapshot.clone();
+        new_snapshot["history"] = serde_json::to_value(&ctx.messages)?;
+        new_snapshot["state"] = json!("Checkpointing");
+        let safe = self.redactor.redact_json(&new_snapshot);
+        let hash_src = serde_json::to_string(&json!({
+            "turn": turn_seq,
+            "episode": snapshot.get("episode").cloned().unwrap_or(json!(1)),
+            "completed": snapshot.get("completed_tool_calls").and_then(|v| v.as_array()).map(|a| a.len()).unwrap_or(0),
+            "messages": after,
+        }))
+        .unwrap_or_default();
+        let state_hash = sha256_hex(hash_src.as_bytes());
+        self.store.save_checkpoint(
+            session_id,
+            Some(turn_seq),
+            "Checkpointing",
+            &safe,
+            &state_hash,
+        )?;
+        self.append_event(
+            session_id,
+            Some(turn_seq),
+            "context.compacted",
+            None,
+            Some("ok"),
+            json!({"before": before, "after": after, "manual": true}),
+        )?;
+        Ok((before, after))
+    }
+
+    /// Runtime mode switch (`/mode`).
+    pub fn set_mode(&mut self, mode: ApprovalMode) {
+        self.config.mode = mode;
+    }
+
+    /// Runtime approver swap (used with `/mode` and the chat approver).
+    pub fn set_approver(&mut self, approver: Arc<dyn Approver>) {
+        self.approver = approver;
+    }
+
+    /// Runtime model switch (`/model`): rebuild the provider/router while
+    /// preserving accumulated usage.
+    pub fn set_model(&mut self, model: &str) {
+        self.config.provider.model = model.to_string();
+        let usage = self.router.usage();
+        let req_timeout = Duration::from_millis(self.config.timeouts.request_timeout_ms);
+        let idle = Duration::from_millis(self.config.timeouts.stream_idle_timeout_ms);
+        let primary = build_provider(&self.config.provider, req_timeout, idle);
+        let fallback = usable_fallback(&self.config).map(|f| build_provider(f, req_timeout, idle));
+        self.router = Arc::new(ModelRouter::new(
+            primary,
+            fallback,
+            self.config.retry.clone(),
+            self.config.budget.clone(),
+        ));
+        self.router.set_usage(usage);
     }
 
     /// Look at tool_calls that were `started` but never completed and decide
@@ -902,16 +1297,18 @@ impl Agent {
                     .await;
             }
             sctx.turn += 1;
+            sctx.turn_seq += 1;
             let turn = sctx.turn;
+            let seq = sctx.turn_seq;
 
             sm.transition_via(State::Planning)?;
             self.append_event(
                 &sctx.session_id,
-                Some(turn),
+                Some(seq),
                 EV_TURN_STARTED,
                 None,
                 Some("running"),
-                json!({"turn": turn}),
+                json!({"turn": seq, "turn_in_episode": turn, "episode": sctx.episode}),
             )?;
             self.ui
                 .line(&format!("[turn {}/{}] planning", turn, max_turns));
@@ -937,8 +1334,13 @@ impl Agent {
             }
 
             // Compaction when the working context exceeds the token budget.
+            let prompt_for_memory = if sctx.current_prompt.is_empty() {
+                self.session_prompt(sctx)
+            } else {
+                sctx.current_prompt.clone()
+            };
             let mut ctx = WorkingContext::new(
-                self.system_prompt(&self.session_prompt(sctx)),
+                self.system_prompt(&prompt_for_memory),
                 self.config.effective_context_tokens(),
                 self.config.context.compaction_threshold,
             );
@@ -954,7 +1356,7 @@ impl Agent {
                     ));
                     self.append_event(
                         &sctx.session_id,
-                        Some(turn),
+                        Some(seq),
                         "context.compacted",
                         None,
                         Some("ok"),
@@ -986,25 +1388,26 @@ impl Agent {
             sm.transition_via(State::LlmStreaming)?;
             let trace_id = self.store.insert_llm_trace(
                 &sctx.session_id,
-                turn,
+                seq,
                 Some(self.router.primary().kind()),
                 Some(self.router.primary().model()),
                 &crate::llm::redact_request(&req, &self.redactor),
             )?;
             self.append_event(
                 &sctx.session_id,
-                Some(turn),
+                Some(seq),
                 EV_LLM_REQUEST,
                 None,
                 Some("sent"),
-                json!({"turn": turn, "model": self.router.primary().model(), "messages": req.messages.len(), "tools": req.tools.len()}),
+                json!({"turn": seq, "model": self.router.primary().model(), "messages": req.messages.len(), "tools": req.tools.len()}),
             )?;
 
             let ui = self.ui.clone();
             let on_text = move |delta: &str| {
                 ui.text_delta(delta);
             };
-            let resp = match self.router.complete(&req, &self.cancel, &on_text).await {
+            let cancel_token = self.cancel.current();
+            let resp = match self.router.complete(&req, &cancel_token, &on_text).await {
                 Ok(r) => r,
                 Err(e) => {
                     use crate::llm::LlmErrorKind::*;
@@ -1035,7 +1438,7 @@ impl Agent {
             let usage = self.router.usage();
             self.store.update_session_usage(
                 &sctx.session_id,
-                turn,
+                seq,
                 usage.input_tokens,
                 usage.output_tokens,
                 usage.cost_usd,
@@ -1044,7 +1447,7 @@ impl Agent {
             )?;
             self.append_event(
                 &sctx.session_id,
-                Some(turn),
+                Some(seq),
                 EV_LLM_RESPONSE,
                 None,
                 Some("ok"),
@@ -1077,56 +1480,92 @@ impl Agent {
                 sm.transition_via(State::Checkpointing)?;
                 self.append_event(
                     &sctx.session_id,
-                    Some(turn),
+                    Some(seq),
                     EV_TURN_COMPLETED,
                     None,
                     Some("ok"),
-                    json!({"turn": turn, "final": true}),
+                    json!({"turn": seq, "final": true, "episode": sctx.episode}),
                 )?;
                 self.checkpoint(sm, sctx, State::Checkpointing)?;
 
                 sm.transition_via(State::Completed)?;
-                self.store
-                    .finalize_session(&sctx.session_id, "completed", Some(&resp.text))?;
-                self.append_event(
-                    &sctx.session_id,
-                    Some(turn),
-                    EV_SESSION_COMPLETED,
-                    None,
-                    Some("completed"),
-                    json!({"exit_code": EXIT_OK, "turns": turn}),
-                )?;
-                // Episodic memory: remember the outcome of this session.
+                if sctx.chat {
+                    // Chat episode finished: keep the session alive and wait
+                    // for the next prompt instead of finalizing it.
+                    self.store.finalize_session(
+                        &sctx.session_id,
+                        "awaiting_input",
+                        Some(&resp.text),
+                    )?;
+                    self.append_event(
+                        &sctx.session_id,
+                        Some(seq),
+                        EV_EPISODE_COMPLETED,
+                        None,
+                        Some("ok"),
+                        json!({
+                            "episode": sctx.episode,
+                            "turns": turn,
+                            "exit_code": EXIT_OK,
+                        }),
+                    )?;
+                } else {
+                    self.store
+                        .finalize_session(&sctx.session_id, "completed", Some(&resp.text))?;
+                    self.append_event(
+                        &sctx.session_id,
+                        Some(seq),
+                        EV_SESSION_COMPLETED,
+                        None,
+                        Some("completed"),
+                        json!({"exit_code": EXIT_OK, "turns": turn}),
+                    )?;
+                }
+                // Episodic memory: remember the outcome of this episode/session.
                 let mem = self.memory();
                 let summary = format!(
                     "Session on prompt '{}' completed in {} turns: {}",
-                    truncate(&self.session_prompt(sctx), 80),
+                    truncate(
+                        &if sctx.current_prompt.is_empty() {
+                            self.session_prompt(sctx)
+                        } else {
+                            sctx.current_prompt.clone()
+                        },
+                        80
+                    ),
                     turn,
                     truncate(&resp.text, 160)
                 );
                 let _ = mem.remember(
                     "session_outcome",
                     &summary,
-                    &json!({"session_id": sctx.session_id, "turns": turn}),
+                    &json!({"session_id": sctx.session_id, "turns": seq, "episode": sctx.episode}),
                 );
                 self.append_event(
                     &sctx.session_id,
-                    Some(turn),
+                    Some(seq),
                     EV_MEMORY_WRITTEN,
                     None,
                     Some("ok"),
                     json!({"kind": "session_outcome"}),
                 )?;
 
-                self.ui.line(&format!(
-                    "[exit 0] completed in {} turns (session {})",
-                    turn, sctx.session_id
-                ));
+                if sctx.chat {
+                    self.ui.line(&format!(
+                        "[done] episode {} finished in {} turns (session {})",
+                        sctx.episode, turn, sctx.session_id
+                    ));
+                } else {
+                    self.ui.line(&format!(
+                        "[exit 0] completed in {} turns (session {})",
+                        turn, sctx.session_id
+                    ));
+                }
                 return Ok(RunOutcome::new(
                     &sctx.session_id,
                     "completed",
                     EXIT_OK,
-                    turn,
+                    seq,
                     Some(resp.text),
                     None,
                 ));
@@ -1197,7 +1636,7 @@ impl Agent {
         pending: &[ToolCall],
         ctx_tools: &ToolContext,
     ) -> Result<ToolPhaseOutcome> {
-        let turn = sctx.turn;
+        let seq = sctx.turn_seq;
         for tc in pending {
             if self.cancel.is_cancelled() {
                 return Ok(ToolPhaseOutcome::Cancelled);
@@ -1236,7 +1675,7 @@ impl Agent {
                 sctx.validation_retries += 1;
                 self.append_event(
                     &sctx.session_id,
-                    Some(turn),
+                    Some(seq),
                     EV_TOOL_VALIDATING,
                     Some(&tc.id),
                     Some("fail"),
@@ -1249,7 +1688,7 @@ impl Agent {
                 if sctx.validation_retries > 2 {
                     self.append_event(
                         &sctx.session_id,
-                        Some(turn),
+                        Some(seq),
                         EV_TOOL_FAILED,
                         Some(&tc.id),
                         Some("schema_retry_exhausted"),
@@ -1262,7 +1701,7 @@ impl Agent {
                 }
                 self.append_event(
                     &sctx.session_id,
-                    Some(turn),
+                    Some(seq),
                     EV_TOOL_RETRY,
                     Some(&tc.id),
                     Some(&format!("retry_{}", sctx.validation_retries)),
@@ -1285,7 +1724,7 @@ impl Agent {
             sctx.validation_retries = 0;
             self.append_event(
                 &sctx.session_id,
-                Some(turn),
+                Some(seq),
                 EV_TOOL_VALIDATING,
                 Some(&tc.id),
                 Some("pass"),
@@ -1332,7 +1771,7 @@ impl Agent {
                 ));
                 self.append_event(
                     &sctx.session_id,
-                    Some(turn),
+                    Some(seq),
                     EV_APPROVAL_REQUESTED,
                     Some(&tc.id),
                     Some("pending"),
@@ -1352,19 +1791,14 @@ impl Agent {
                 if decision == ApprovalDecision::Denied {
                     self.append_event(
                         &sctx.session_id,
-                        Some(turn),
+                        Some(seq),
                         EV_APPROVAL_DENIED,
                         Some(&tc.id),
                         Some("denied"),
                         json!({"tool": tc.name}),
                     )?;
-                    self.store.tool_call_started(
-                        &tc.id,
-                        &sctx.session_id,
-                        turn,
-                        &tc.name,
-                        &args,
-                    )?;
+                    self.store
+                        .tool_call_started(&tc.id, &sctx.session_id, seq, &tc.name, &args)?;
                     self.store.tool_call_failed(
                         &sctx.session_id,
                         &tc.id,
@@ -1377,7 +1811,7 @@ impl Agent {
                 }
                 self.append_event(
                     &sctx.session_id,
-                    Some(turn),
+                    Some(seq),
                     EV_APPROVAL_GRANTED,
                     Some(&tc.id),
                     Some("ok"),
@@ -1388,10 +1822,10 @@ impl Agent {
             // ---- Execute ----------------------------------------------------
             sm.transition_via(State::ToolRunning)?;
             self.store
-                .tool_call_started(&tc.id, &sctx.session_id, turn, &tc.name, &args)?;
+                .tool_call_started(&tc.id, &sctx.session_id, seq, &tc.name, &args)?;
             self.append_event(
                 &sctx.session_id,
-                Some(turn),
+                Some(seq),
                 EV_TOOL_STARTED,
                 Some(&tc.id),
                 Some("started"),
@@ -1429,7 +1863,7 @@ impl Agent {
                         {
                             self.append_event(
                                 &sctx.session_id,
-                                Some(turn),
+                                Some(seq),
                                 EV_TOOL_FAILED,
                                 Some(&tc.id),
                                 Some("cancelled"),
@@ -1463,7 +1897,7 @@ impl Agent {
                     }
                     self.append_event(
                         &sctx.session_id,
-                        Some(turn),
+                        Some(seq),
                         EV_TOOL_COMPLETED,
                         Some(&tc.id),
                         Some("completed"),
@@ -1473,7 +1907,7 @@ impl Agent {
                     if self.registry.is_mutating(&tc.name) {
                         self.append_event(
                             &sctx.session_id,
-                            Some(turn),
+                            Some(seq),
                             EV_TOOL_MUTATING_EXECUTED,
                             Some(&tc.id),
                             Some("ok"),
@@ -1503,7 +1937,7 @@ impl Agent {
                     if is_security {
                         self.append_event(
                             &sctx.session_id,
-                            Some(turn),
+                            Some(seq),
                             EV_SECURITY_VIOLATION,
                             Some(&tc.id),
                             Some("blocked"),
@@ -1512,7 +1946,7 @@ impl Agent {
                     }
                     self.append_event(
                         &sctx.session_id,
-                        Some(turn),
+                        Some(seq),
                         EV_TOOL_FAILED,
                         Some(&tc.id),
                         Some(if is_security { "security" } else { "error" }),
@@ -1521,7 +1955,7 @@ impl Agent {
                     if self.registry.is_mutating(&tc.name) {
                         self.append_event(
                             &sctx.session_id,
-                            Some(turn),
+                            Some(seq),
                             EV_TOOL_MUTATING_EXECUTED,
                             Some(&tc.id),
                             Some("error"),
@@ -1589,6 +2023,10 @@ impl Agent {
         let snapshot = json!({
             "state": state_name,
             "turn": sctx.turn,
+            "turn_seq": sctx.turn_seq,
+            "episode": sctx.episode,
+            "chat": sctx.chat,
+            "current_prompt": sctx.current_prompt,
             "history": sctx.messages,
             "completed_tool_calls": sctx.completed_calls.iter().cloned().collect::<Vec<_>>(),
             "validation_retries": sctx.validation_retries,
@@ -1597,7 +2035,8 @@ impl Agent {
         });
         let safe_snapshot = self.redactor.redact_json(&snapshot);
         let hash_src = serde_json::to_string(&json!({
-            "turn": sctx.turn,
+            "turn": sctx.turn_seq,
+            "episode": sctx.episode,
             "completed": sctx.completed_calls.len(),
             "messages": sctx.messages.len(),
         }))
@@ -1605,15 +2044,15 @@ impl Agent {
         let state_hash = sha256_hex(hash_src.as_bytes());
         self.append_event(
             &sctx.session_id,
-            Some(sctx.turn),
+            Some(sctx.turn_seq),
             EV_CHECKPOINT_SAVED,
             None,
             Some("ok"),
-            json!({"state": state_name, "turn": sctx.turn, "state_hash": state_hash}),
+            json!({"state": state_name, "turn": sctx.turn_seq, "episode": sctx.episode, "state_hash": state_hash}),
         )?;
         self.store.save_checkpoint(
             &sctx.session_id,
-            Some(sctx.turn),
+            Some(sctx.turn_seq),
             state_name,
             &safe_snapshot,
             &state_hash,
@@ -1631,15 +2070,19 @@ impl Agent {
         let _ = sm.transition_via(State::Cancelled);
         self.append_event(
             &sctx.session_id,
-            Some(sctx.turn),
+            Some(sctx.turn_seq),
             EV_SESSION_CANCELLED,
             None,
             Some("cancelled"),
-            json!({"exit_code": EXIT_CANCELLED, "grace_ms": self.config.timeouts.cancel_grace_ms}),
+            json!({"exit_code": EXIT_CANCELLED, "grace_ms": self.config.timeouts.cancel_grace_ms, "episode": sctx.episode}),
         )?;
         let _ = self.checkpoint(sm, sctx, State::Checkpointing);
-        self.store
-            .update_session_status(&sctx.session_id, "cancelled")?;
+        let status = if sctx.chat {
+            "awaiting_input"
+        } else {
+            "cancelled"
+        };
+        self.store.update_session_status(&sctx.session_id, status)?;
         self.ui.line(&format!(
             "[exit 3] cancelled gracefully (session {})",
             sctx.session_id
@@ -1648,7 +2091,7 @@ impl Agent {
             &sctx.session_id,
             "cancelled",
             EXIT_CANCELLED,
-            sctx.turn,
+            sctx.turn_seq,
             None,
             Some("cancelled".into()),
         ))
@@ -1665,21 +2108,25 @@ impl Agent {
         let msg = self.redactor.redact(message);
         self.append_event(
             &sctx.session_id,
-            Some(sctx.turn),
+            Some(sctx.turn_seq),
             EV_SESSION_FAILED,
             None,
             Some("fatal"),
-            json!({"error": msg, "exit_code": code}),
+            json!({"error": msg, "exit_code": code, "episode": sctx.episode}),
         )?;
         let _ = self.checkpoint(sm, sctx, State::Checkpointing);
-        self.store
-            .update_session_status(&sctx.session_id, "failed")?;
+        let status = if sctx.chat {
+            "awaiting_input"
+        } else {
+            "failed"
+        };
+        self.store.update_session_status(&sctx.session_id, status)?;
         self.ui.line(&format!("[exit {}] {}", code, msg));
         Ok(RunOutcome::new(
             &sctx.session_id,
             "failed",
             code,
-            sctx.turn,
+            sctx.turn_seq,
             None,
             Some(msg),
         ))
@@ -1712,6 +2159,15 @@ fn insert_tool_result(messages: &mut Vec<ChatMessage>, tool_call_id: &str, conte
         }
         None => messages.push(ChatMessage::tool_result(tool_call_id.to_string(), content)),
     }
+}
+
+/// First user message in a conversation history.
+fn first_user_prompt(messages: &[ChatMessage]) -> String {
+    messages
+        .iter()
+        .find(|m| m.role == Role::User)
+        .and_then(|m| m.content.clone())
+        .unwrap_or_default()
 }
 
 fn truncate(s: &str, n: usize) -> String {

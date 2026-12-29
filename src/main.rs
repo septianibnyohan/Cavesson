@@ -55,6 +55,32 @@ enum Commands {
         #[arg(long, alias = "yes")]
         approve_pending: bool,
     },
+    /// Start an interactive chat loop (multi-episode session, Enter=send, Ctrl+J=newline)
+    Chat {
+        /// Continue an existing chat session by id
+        #[arg(long)]
+        session: Option<String>,
+        /// Continue the most recent chat session in this repository
+        #[arg(long = "continue", alias = "continue-last", alias = "resume-last")]
+        continue_last: bool,
+        #[arg(long)]
+        mode: Option<String>,
+        #[arg(long)]
+        max_turns: Option<u32>,
+        #[arg(long)]
+        json: bool,
+        #[arg(long)]
+        timeout: Option<u64>,
+        #[arg(long)]
+        provider: Option<String>,
+        #[arg(long)]
+        model: Option<String>,
+        #[arg(long)]
+        base_url: Option<String>,
+        /// Approve all confirmation prompts automatically (non-interactive)
+        #[arg(long, alias = "yes")]
+        approve_pending: bool,
+    },
     /// Resume an interrupted session from its latest checkpoint
     Resume {
         session_id: String,
@@ -244,6 +270,32 @@ async fn run_cli(cli: Cli) -> Result<i32> {
                 .await?;
             print_outcome(&outcome, json);
             Ok(outcome.exit_code)
+        }
+        Commands::Chat {
+            session,
+            continue_last,
+            mode,
+            max_turns,
+            json,
+            timeout,
+            provider,
+            model,
+            base_url,
+            approve_pending,
+        } => {
+            let opts = harness::chat::ChatOptions {
+                session,
+                continue_last,
+                json,
+                max_turns,
+                approve_pending,
+                mode,
+                provider,
+                model,
+                base_url,
+                timeout,
+            };
+            harness::chat::run(root, opts).await
         }
         Commands::Resume {
             session_id,

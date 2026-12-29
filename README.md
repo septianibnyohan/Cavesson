@@ -20,6 +20,7 @@ agent config init                # tulis .agent/config.toml (template)
 export AGENT_API_KEY=sk-...      # API key TIDAK pernah disimpan di file config
 
 agent run --prompt "perbaiki test yang gagal" --mode safe
+agent chat                       # loop interaktif (Enter kirim, Ctrl+J baris baru)
 agent sessions list
 agent sessions inspect <session_id>
 agent resume <session_id> --approve-pending
@@ -39,6 +40,47 @@ AGENT_MOCK_SCRIPT='[{"text":"reading","tool_calls":[{"name":"read_file","argumen
 `AGENT_MOCK_SCRIPT` menerima array respons berurutan; setiap item:
 `{"text": "...", "tool_calls": [{"name": "...", "arguments": {...}}]}`.
 
+### Binary statis (jalan di semua distro Linux)
+
+Binary default (`x86_64-unknown-linux-gnu`) ditautkan dinamis ke glibc dan butuh
+glibc >= 2.39 (jadi **tidak** jalan di Ubuntu 20.04 / 22.04 / Debian 12). Untuk distribusi
+lintas distro/versi, pakai varian **musl** yang sepenuhnya statis (tanpa dependensi glibc):
+
+```bash
+scripts/build-release.sh                                      # default: x86_64-unknown-linux-musl (statis)
+TARGET=x86_64-unknown-linux-gnu scripts/build-release.sh      # varian glibc (dinamis)
+# hasil: dist/rust-agent-harness-<version>-<target>.tar.gz + dist/SHA256SUMS
+```
+
+Script akan menambah rust target bila belum ada, build `--release`, strip, memverifikasi
+binary benar-benar statis (`ldd` → `statically linked`), smoke test `agent --version`,
+lalu memaket tar.gz ke `dist/` dan memperbarui `dist/SHA256SUMS`.
+
+Kompiler C musl dicari berurutan: `$MUSL_CC` → `musl-gcc` di PATH
+(`sudo apt install musl-tools`) → bootstrap otomatis: paket `musl-tools`/`musl-dev`/`musl`
+dari repo distro diekstrak ke `~/.cache/agent-musl-tools` tanpa perlu sudo (khusus x86_64).
+
+Build manual ekuivalen:
+
+```bash
+sudo apt install musl-tools
+rustup target add x86_64-unknown-linux-musl
+cargo build --release --target x86_64-unknown-linux-musl
+# binary: target/x86_64-unknown-linux-musl/release/agent
+```
+
+Verifikasi portabilitas (harus kosong / statis):
+
+```bash
+file target/x86_64-unknown-linux-musl/release/agent   # "static-pie linked" atau "statically linked"
+ldd  target/x86_64-unknown-linux-musl/release/agent   # "not a dynamic executable" / "statically linked"
+objdump -T target/x86_64-unknown-linux-musl/release/agent | grep -c GLIBC_   # 0
+```
+
+Untuk arsitektur lain (mis. ARM64) siapkan cross musl-gcc (mis. `gcc-aarch64-linux-musl`
+atau zig) lalu `TARGET=aarch64-unknown-linux-musl MUSL_CC=<compiler> scripts/build-release.sh`
+(perlu `llvm-strip` untuk strip).
+
 ---
 
 ## Perintah CLI (PRD §3.1)
@@ -46,11 +88,69 @@ AGENT_MOCK_SCRIPT='[{"text":"reading","tool_calls":[{"name":"read_file","argumen
 | Perintah | Keterangan |
 | --- | --- |
 | `agent run --prompt "<text>" [--mode safe\|trusted\|yolo] [--max-turns N] [--json] [--timeout MS] [--provider K] [--model M] [--base-url U] [--approve-pending] [--session ID]` | Sesi baru |
+| `agent chat [--session ID] [--continue] [--mode safe\|trusted\|yolo] [--max-turns N] [--json] [--provider K] [--model M] [--approve-pending]` | Loop interaktif multi-episode (lihat bagian *Mode chat interaktif*) |
 | `agent resume <session_id> [--approve-pending] [--max-turns N] [--json]` | Lanjut dari checkpoint terakhir |
 | `agent replay <session_id> --mode mock\|live [--verify-hash] [--json]` | Rekonstruksi sesi |
 | `agent sessions list \| inspect <id> \| prune [--older-than 30d] [--json]` | Manajemen sesi |
 | `agent config init [--force] \| validate \| show` | Manajemen konfigurasi |
 | `agent mcp list \| add <name> --command C [--arg A]... [--timeout-ms N] \| test <name> \| remove <name>` | MCP allowlist (stdio) |
+
+### Mode chat interaktif (`agent chat`)
+
+Satu sesi chat = satu thread percakapan berisi banyak **episode** (1 prompt → jawaban
+final/cancel/fail). Setiap prompt dilanjutkan dari history checkpoint terakhir, jadi konteks
+percakapan tetap tersambung tanpa keluar dari CLI:
+
+```bash
+agent chat                         # sesi chat baru
+agent chat --session <id>          # lanjutkan sesi chat tertentu
+agent chat --continue              # lanjutkan sesi chat terakhir di repo ini
+agent chat --json                  # output JSONL (non-interaktif; stdin 1 baris = 1 prompt)
+```
+
+**Key binding (TTY):**
+
+| Tombol | Aksi |
+| --- | --- |
+| `Enter` | kirim prompt (buffer multi-baris dikirim utuh) |
+| `Ctrl+J` | **sisipkan baris baru** (multi-line, seperti Goose) — baris kontinuasi `  │ ` |
+| `Ctrl+C` | saat idle: bersihkan input; saat episode berjalan: **cancel episode** (graceful checkpoint), REPL tetap hidup; Ctrl+C kedua: keluar (130) |
+| `Ctrl+D` | keluar saat prompt kosong |
+| `Ctrl+R` / `↑` `↓` | pencarian / navigasi history prompt (`~/.local/share/agent/history`, 0600, secret diredaksi) |
+
+Fallback multi-line bila terminal mengirim CR untuk Ctrl+J: set
+`[interactive].newline_key = "backslash-enter"` (akhiri baris dengan `\` lalu Enter) atau
+`"alt+enter"`. Paste multi-baris (bracketed paste) masuk sebagai newline literal, bukan submit.
+
+**Slash commands:** `/help`, `/exit` (`/quit`), `/new` (`/clear`), `/session`, `/sessions`,
+`/resume <id>`, `/mode [safe|trusted|yolo]`, `/model [name]`, `/cost`, `/context`,
+`/compact`, `/config`, `/mcp`, `/replay <id>`, `/export [path]`.
+
+**Approval di chat (mode safe/trusted):** saat tool butuh konfirmasi, jawab `y` (sekali),
+`a` (selalu allow tool itu untuk sesi ini), atau `n`/apa pun (tolak). Prompt yang gagal
+(mis. approval ditolak → exit 5, atau `max_turns` tercapai → exit 4) tidak menutup REPL —
+episode berikutnya tetap bisa dijalankan. `--max-turns` berlaku per episode.
+
+**Status sesi:** selama chat berjalan sesi berstatus `awaiting_input`; `/exit`, `Ctrl+D`, atau
+EOF menutup sesi (`completed`). Sesi chat tidak bisa di-`agent resume`; gunakan
+`agent chat --session <id>`. `agent run --prompt` (one-shot) tidak berubah perilakunya.
+
+**Konfigurasi `[interactive]`** (opsional, ada di template `agent config init`):
+
+```toml
+[interactive]
+ui = "pretty"                 # plain | pretty
+color = "auto"                # auto | always | never
+spinner = true
+multiline = true              # Enter kirim, Ctrl+J baris baru
+newline_key = "ctrl+j"        # ctrl+j | alt+enter | backslash-enter
+history_size = 1000
+history_file = ""             # kosong = ~/.local/share/agent/history
+show_usage_footer = true      # footer turn/token/cost per episode
+```
+
+Di non-TTY (pipe/CI) editor dinonaktifkan: stdin dibaca satu baris = satu prompt, sehingga
+bisa diuji dan diskrip (lihat `tests/chat_integration.rs`).
 
 ### Contoh: provider DeepSeek
 
@@ -159,7 +259,8 @@ API key tidak pernah ditulis ke config/SQLite/log/trace; config hanya menyebut n
 Cargo.toml            # bin `agent`, lib `harness`
 src/
   main.rs             # CLI (clap) + dispatch + signal handler
-  agent.rs            # state machine, agent loop, approval, checkpoint, resume, cancel
+  chat.rs             # REPL interaktif `agent chat` (editor Ctrl+J, slash commands, episode, sinyal)
+  agent.rs            # state machine, agent loop, approval, checkpoint, resume, cancel, episode chat
   config.rs           # Config, precedence, repo_hash, template config
   error.rs            # HarnessError + exit code contract
   llm.rs              # provider trait, OpenAI/Anthropic adapters, MockProvider, ModelRouter
@@ -174,7 +275,10 @@ src/
   observe.rs          # tracing JSON redaksi, retensi, OTLP fallback, p95
   util.rs             # sha256, truncation, id, waktu
 tests/
-  cli_integration.rs  # 26 integration test (menjalankan binary `agent` sungguhan)
+  cli_integration.rs  # 30 integration test one-shot/AC (menjalankan binary `agent` sungguhan)
+  chat_integration.rs # 12 test `agent chat` (multi-episode, slash, SIGINT, PTY Ctrl+J)
+scripts/
+  build-release.sh    # build binary statis musl + strip + verifikasi + paket dist/ + SHA256SUMS
 ```
 
 ---

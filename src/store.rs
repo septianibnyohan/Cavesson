@@ -34,6 +34,8 @@ pub const EV_APPROVAL_DENIED: &str = "approval.denied";
 pub const EV_CHECKPOINT_SAVED: &str = "checkpoint.saved";
 pub const EV_SECURITY_VIOLATION: &str = "security.violation";
 pub const EV_MEMORY_WRITTEN: &str = "memory.written";
+pub const EV_CHAT_PROMPT: &str = "chat.prompt";
+pub const EV_EPISODE_COMPLETED: &str = "episode.completed";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SessionRecord {
@@ -53,6 +55,13 @@ pub struct SessionRecord {
     pub cost_usd: f64,
     pub turn: u32,
     pub final_answer: Option<String>,
+    /// Session kind: `oneshot` (agent run/resume) or `chat` (interactive REPL).
+    #[serde(default = "default_kind")]
+    pub kind: String,
+}
+
+fn default_kind() -> String {
+    "oneshot".to_string()
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -172,7 +181,8 @@ CREATE TABLE IF NOT EXISTS sessions (
     output_tokens INTEGER NOT NULL DEFAULT 0,
     cost_usd REAL NOT NULL DEFAULT 0,
     turn INTEGER NOT NULL DEFAULT 0,
-    final_answer TEXT
+    final_answer TEXT,
+    kind TEXT NOT NULL DEFAULT 'oneshot'
 );
 CREATE TABLE IF NOT EXISTS events (
     seq_id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -252,6 +262,26 @@ CREATE TABLE IF NOT EXISTS semantic_chunks (
              ON CONFLICT(key) DO UPDATE SET value = excluded.value",
             params![SCHEMA_VERSION.to_string()],
         )?;
+        // Idempotent migration: databases created before `chat` support lack
+        // the `sessions.kind` column.
+        let has_kind: bool = {
+            let mut stmt = conn.prepare("PRAGMA table_info(sessions)")?;
+            let cols = stmt.query_map([], |r| r.get::<_, String>(1))?;
+            let mut found = false;
+            for c in cols {
+                if c? == "kind" {
+                    found = true;
+                    break;
+                }
+            }
+            found
+        };
+        if !has_kind {
+            conn.execute(
+                "ALTER TABLE sessions ADD COLUMN kind TEXT NOT NULL DEFAULT 'oneshot'",
+                [],
+            )?;
+        }
         Ok(Self {
             conn: Mutex::new(conn),
         })
@@ -277,11 +307,57 @@ CREATE TABLE IF NOT EXISTS semantic_chunks (
     ) -> Result<()> {
         let now = now_iso();
         self.lock().execute(
-            "INSERT INTO sessions(session_id, repo_hash, repo_root, status, mode, prompt, provider, model, max_turns, created_at, updated_at)
-             VALUES(?1,?2,?3,'running',?4,?5,?6,?7,?8,?9,?9)",
+            "INSERT INTO sessions(session_id, repo_hash, repo_root, status, mode, prompt, provider, model, max_turns, created_at, updated_at, kind)
+             VALUES(?1,?2,?3,'running',?4,?5,?6,?7,?8,?9,?9,'oneshot')",
             params![session_id, repo_hash, repo_root, mode, prompt, provider, model, max_turns, now],
         )?;
         Ok(())
+    }
+
+    /// Create a chat (interactive REPL) session. It starts in `awaiting_input`
+    /// with an empty prompt; the first episode fills it in.
+    #[allow(clippy::too_many_arguments)]
+    pub fn create_chat_session(
+        &self,
+        session_id: &str,
+        repo_hash: &str,
+        repo_root: &str,
+        mode: &str,
+        provider: Option<&str>,
+        model: Option<&str>,
+        max_turns: u32,
+    ) -> Result<()> {
+        let now = now_iso();
+        self.lock().execute(
+            "INSERT INTO sessions(session_id, repo_hash, repo_root, status, mode, prompt, provider, model, max_turns, created_at, updated_at, kind)
+             VALUES(?1,?2,?3,'awaiting_input',?4,'',?5,?6,?7,?8,?8,'chat')",
+            params![session_id, repo_hash, repo_root, mode, provider, model, max_turns, now],
+        )?;
+        Ok(())
+    }
+
+    pub fn update_session_prompt(&self, session_id: &str, prompt: &str) -> Result<()> {
+        self.lock().execute(
+            "UPDATE sessions SET prompt = ?2, updated_at = ?3 WHERE session_id = ?1",
+            params![session_id, prompt, now_iso()],
+        )?;
+        Ok(())
+    }
+
+    /// Most recently updated chat session for a repository (`agent chat --continue`).
+    pub fn latest_chat_session(&self, repo_hash: &str) -> Result<Option<SessionRecord>> {
+        let conn = self.lock();
+        let row = conn
+            .query_row(
+                "SELECT session_id, repo_hash, repo_root, status, mode, prompt, provider, model, max_turns,
+                        created_at, updated_at, input_tokens, output_tokens, cost_usd, turn, final_answer, kind
+                 FROM sessions WHERE repo_hash = ?1 AND kind = 'chat'
+                 ORDER BY updated_at DESC, created_at DESC LIMIT 1",
+                params![repo_hash],
+                row_to_session,
+            )
+            .optional()?;
+        Ok(row)
     }
 
     pub fn get_session(&self, session_id: &str) -> Result<Option<SessionRecord>> {
@@ -289,7 +365,7 @@ CREATE TABLE IF NOT EXISTS semantic_chunks (
         let row = conn
             .query_row(
                 "SELECT session_id, repo_hash, repo_root, status, mode, prompt, provider, model, max_turns,
-                        created_at, updated_at, input_tokens, output_tokens, cost_usd, turn, final_answer
+                        created_at, updated_at, input_tokens, output_tokens, cost_usd, turn, final_answer, kind
                  FROM sessions WHERE session_id = ?1",
                 params![session_id],
                 row_to_session,
@@ -302,7 +378,7 @@ CREATE TABLE IF NOT EXISTS semantic_chunks (
         let conn = self.lock();
         let mut stmt = conn.prepare(
             "SELECT session_id, repo_hash, repo_root, status, mode, prompt, provider, model, max_turns,
-                    created_at, updated_at, input_tokens, output_tokens, cost_usd, turn, final_answer
+                    created_at, updated_at, input_tokens, output_tokens, cost_usd, turn, final_answer, kind
              FROM sessions ORDER BY created_at DESC",
         )?;
         let rows = stmt.query_map([], row_to_session)?;
@@ -843,6 +919,7 @@ fn row_to_session(r: &rusqlite::Row<'_>) -> rusqlite::Result<SessionRecord> {
         cost_usd: r.get(13)?,
         turn: r.get(14)?,
         final_answer: r.get(15)?,
+        kind: r.get(16)?,
     })
 }
 

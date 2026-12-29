@@ -1,6 +1,7 @@
 //! Rust AI Agent Harness — library surface used by the `agent` binary and tests.
 
 pub mod agent;
+pub mod chat;
 pub mod config;
 pub mod error;
 pub mod llm;
