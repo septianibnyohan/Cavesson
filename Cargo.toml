@@ -1,16 +1,16 @@
 [package]
-name = "rust-agent-harness"
-version = "1.2.0"
+name = "cavesson"
+version = "1.3.0"
 edition = "2021"
-description = "Rust AI Agent Harness (CLI) — deterministic, secure, crash-recoverable code editing agent harness"
+description = "Cavesson — deterministic, secure, crash-recoverable AI coding agent harness (CLI)"
 license = "MIT"
 
 [[bin]]
-name = "agent"
+name = "cavesson"
 path = "src/main.rs"
 
 [lib]
-name = "harness"
+name = "cavesson"
 path = "src/lib.rs"
 
 [dependencies]

@@ -55,7 +55,7 @@ pub struct SessionRecord {
     pub cost_usd: f64,
     pub turn: u32,
     pub final_answer: Option<String>,
-    /// Session kind: `oneshot` (agent run/resume) or `chat` (interactive REPL).
+    /// Session kind: `oneshot` (cavesson run/resume) or `chat` (interactive REPL).
     #[serde(default = "default_kind")]
     pub kind: String,
 }
@@ -344,7 +344,7 @@ CREATE TABLE IF NOT EXISTS semantic_chunks (
         Ok(())
     }
 
-    /// Most recently updated chat session for a repository (`agent chat --continue`).
+    /// Most recently updated chat session for a repository (`cavesson chat --continue`).
     pub fn latest_chat_session(&self, repo_hash: &str) -> Result<Option<SessionRecord>> {
         let conn = self.lock();
         let row = conn

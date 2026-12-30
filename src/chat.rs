@@ -1,4 +1,4 @@
-//! Interactive chat REPL (`agent chat`): a persistent input loop where every
+//! Interactive chat REPL (`cavesson chat`): a persistent input loop where every
 //! prompt is an *episode* of the same chat session.
 //!
 //! Highlights:
@@ -489,7 +489,7 @@ fn handle_slash(
                 .unwrap_or_default();
             let mut out = String::new();
             out.push_str(&format!(
-                "# agent chat transcript — session {}\nrepo: {}\n\n",
+                "# cavesson chat transcript — session {}\nrepo: {}\n\n",
                 session.session_id, session.repo_root
             ));
             for m in &messages {
@@ -571,7 +571,7 @@ fn history_path(cfg: &InteractiveConfig, root: &Path) -> PathBuf {
     if cfg.history_file.trim().is_empty() {
         dirs::data_local_dir()
             .unwrap_or_else(|| root.join(".agent"))
-            .join("agent")
+            .join("cavesson")
             .join("history")
     } else {
         let p = PathBuf::from(&cfg.history_file);
@@ -911,7 +911,7 @@ pub async fn run(root: PathBuf, opts: ChatOptions) -> Result<i32> {
         );
     } else if interactive {
         println!(
-            "agent chat · session {} · mode {} · {}:{} · {}",
+            "cavesson chat · session {} · mode {} · {}:{} · {}",
             session_id,
             agent.config.mode,
             agent.router.primary().kind(),

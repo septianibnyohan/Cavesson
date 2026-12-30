@@ -1,4 +1,4 @@
-//! Rust AI Agent Harness — library surface used by the `agent` binary and tests.
+//! Cavesson — library surface used by the `cavesson` binary and tests.
 
 pub mod agent;
 pub mod chat;

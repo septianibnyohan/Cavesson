@@ -1,6 +1,6 @@
-# rust-agent-harness (`agent`)
+# cavesson
 
-Implementasi **Rust AI Agent Harness (CLI)** sesuai `docs/product.md` (PRD v1.1) dan mockup visual
+**Cavesson** — implementasi **Rust AI Agent Harness (CLI)** sesuai `docs/product.md` (PRD v1.1) dan mockup visual
 `docs/rust_ai_agent_harness_cli_v1_2_web_mockup.html`.
 
 Harness ini adalah lapisan orkestrasi CLI untuk *code editing* di repositori lokal:
@@ -13,28 +13,29 @@ memory terisolasi per repo, dan security guard (workspace jail, approval, redaks
 ## Quick start
 
 ```bash
-cargo build --release            # binary: target/release/agent
+cargo build --release            # binary: target/release/cavesson
 
 cd /path/to/your/repo
-agent config init                # tulis .agent/config.toml (template)
+cavesson config init             # tulis ~/.cavesson/config.toml (template global)
+# atau: cavesson config init --repo   # tulis .agent/config.toml (repo-local, override global)
 export AGENT_API_KEY=sk-...      # API key TIDAK pernah disimpan di file config
 
-agent run --prompt "perbaiki test yang gagal" --mode safe
-agent chat                       # loop interaktif (Enter kirim, Ctrl+J baris baru)
-agent sessions list
-agent sessions inspect <session_id>
-agent resume <session_id> --approve-pending
-agent replay <session_id> --mode mock --verify-hash
-agent sessions prune --older-than 30d
-agent mcp add rust-analyzer --command rust-analyzer
-agent mcp test rust-analyzer
+cavesson run --prompt "perbaiki test yang gagal" --mode safe
+cavesson chat                       # loop interaktif (Enter kirim, Ctrl+J baris baru)
+cavesson sessions list
+cavesson sessions inspect <session_id>
+cavesson resume <session_id> --approve-pending
+cavesson replay <session_id> --mode mock --verify-hash
+cavesson sessions prune --older-than 30d
+cavesson mcp add rust-analyzer --command rust-analyzer
+cavesson mcp test rust-analyzer
 ```
 
 Tanpa API key (offline / demo / test) gunakan provider `mock`:
 
 ```bash
 AGENT_MOCK_SCRIPT='[{"text":"reading","tool_calls":[{"name":"read_file","arguments":{"path":"Cargo.toml"}}]},{"text":"done"}]' \
-  agent run --prompt "lihat Cargo.toml" --provider mock --mode yolo
+  cavesson run --prompt "lihat Cargo.toml" --provider mock --mode yolo
 ```
 
 `AGENT_MOCK_SCRIPT` menerima array respons berurutan; setiap item:
@@ -49,16 +50,16 @@ lintas distro/versi, pakai varian **musl** yang sepenuhnya statis (tanpa depende
 ```bash
 scripts/build-release.sh                                      # default: x86_64-unknown-linux-musl (statis)
 TARGET=x86_64-unknown-linux-gnu scripts/build-release.sh      # varian glibc (dinamis)
-# hasil: dist/rust-agent-harness-<version>-<target>.tar.gz + dist/SHA256SUMS
+# hasil: dist/cavesson-<version>-<target>.tar.gz + dist/SHA256SUMS
 ```
 
 Script akan menambah rust target bila belum ada, build `--release`, strip, memverifikasi
-binary benar-benar statis (`ldd` → `statically linked`), smoke test `agent --version`,
+binary benar-benar statis (`ldd` → `statically linked`), smoke test `cavesson --version`,
 lalu memaket tar.gz ke `dist/` dan memperbarui `dist/SHA256SUMS`.
 
 Kompiler C musl dicari berurutan: `$MUSL_CC` → `musl-gcc` di PATH
 (`sudo apt install musl-tools`) → bootstrap otomatis: paket `musl-tools`/`musl-dev`/`musl`
-dari repo distro diekstrak ke `~/.cache/agent-musl-tools` tanpa perlu sudo (khusus x86_64).
+dari repo distro diekstrak ke `~/.cache/cavesson-musl-tools` tanpa perlu sudo (khusus x86_64).
 
 Build manual ekuivalen:
 
@@ -66,15 +67,15 @@ Build manual ekuivalen:
 sudo apt install musl-tools
 rustup target add x86_64-unknown-linux-musl
 cargo build --release --target x86_64-unknown-linux-musl
-# binary: target/x86_64-unknown-linux-musl/release/agent
+# binary: target/x86_64-unknown-linux-musl/release/cavesson
 ```
 
 Verifikasi portabilitas (harus kosong / statis):
 
 ```bash
-file target/x86_64-unknown-linux-musl/release/agent   # "static-pie linked" atau "statically linked"
-ldd  target/x86_64-unknown-linux-musl/release/agent   # "not a dynamic executable" / "statically linked"
-objdump -T target/x86_64-unknown-linux-musl/release/agent | grep -c GLIBC_   # 0
+file target/x86_64-unknown-linux-musl/release/cavesson   # "static-pie linked" atau "statically linked"
+ldd  target/x86_64-unknown-linux-musl/release/cavesson   # "not a dynamic executable" / "statically linked"
+objdump -T target/x86_64-unknown-linux-musl/release/cavesson | grep -c GLIBC_   # 0
 ```
 
 Untuk arsitektur lain (mis. ARM64) siapkan cross musl-gcc (mis. `gcc-aarch64-linux-musl`
@@ -87,25 +88,25 @@ atau zig) lalu `TARGET=aarch64-unknown-linux-musl MUSL_CC=<compiler> scripts/bui
 
 | Perintah | Keterangan |
 | --- | --- |
-| `agent run --prompt "<text>" [--mode safe\|trusted\|yolo] [--max-turns N] [--json] [--timeout MS] [--provider K] [--model M] [--base-url U] [--approve-pending] [--session ID]` | Sesi baru |
-| `agent chat [--session ID] [--continue] [--mode safe\|trusted\|yolo] [--max-turns N] [--json] [--provider K] [--model M] [--approve-pending]` | Loop interaktif multi-episode (lihat bagian *Mode chat interaktif*) |
-| `agent resume <session_id> [--approve-pending] [--max-turns N] [--json]` | Lanjut dari checkpoint terakhir |
-| `agent replay <session_id> --mode mock\|live [--verify-hash] [--json]` | Rekonstruksi sesi |
-| `agent sessions list \| inspect <id> \| prune [--older-than 30d] [--json]` | Manajemen sesi |
-| `agent config init [--force] \| validate \| show` | Manajemen konfigurasi |
-| `agent mcp list \| add <name> --command C [--arg A]... [--timeout-ms N] \| test <name> \| remove <name>` | MCP allowlist (stdio) |
+| `cavesson run --prompt "<text>" [--mode safe\|trusted\|yolo] [--max-turns N] [--json] [--timeout MS] [--provider K] [--model M] [--base-url U] [--approve-pending] [--session ID]` | Sesi baru |
+| `cavesson chat [--session ID] [--continue] [--mode safe\|trusted\|yolo] [--max-turns N] [--json] [--provider K] [--model M] [--approve-pending]` | Loop interaktif multi-episode (lihat bagian *Mode chat interaktif*) |
+| `cavesson resume <session_id> [--approve-pending] [--max-turns N] [--json]` | Lanjut dari checkpoint terakhir |
+| `cavesson replay <session_id> --mode mock\|live [--verify-hash] [--json]` | Rekonstruksi sesi |
+| `cavesson sessions list \| inspect <id> \| prune [--older-than 30d] [--json]` | Manajemen sesi |
+| `cavesson config init [--force] [--repo] \| validate \| show` | Manajemen konfigurasi (default global `~/.cavesson/config.toml`; `--repo` untuk `.agent/config.toml`) |
+| `cavesson mcp list \| add <name> --command C [--arg A]... [--timeout-ms N] \| test <name> \| remove <name>` | MCP allowlist (stdio) |
 
-### Mode chat interaktif (`agent chat`)
+### Mode chat interaktif (`cavesson chat`)
 
 Satu sesi chat = satu thread percakapan berisi banyak **episode** (1 prompt → jawaban
 final/cancel/fail). Setiap prompt dilanjutkan dari history checkpoint terakhir, jadi konteks
 percakapan tetap tersambung tanpa keluar dari CLI:
 
 ```bash
-agent chat                         # sesi chat baru
-agent chat --session <id>          # lanjutkan sesi chat tertentu
-agent chat --continue              # lanjutkan sesi chat terakhir di repo ini
-agent chat --json                  # output JSONL (non-interaktif; stdin 1 baris = 1 prompt)
+cavesson chat                         # sesi chat baru
+cavesson chat --session <id>          # lanjutkan sesi chat tertentu
+cavesson chat --continue              # lanjutkan sesi chat terakhir di repo ini
+cavesson chat --json                  # output JSONL (non-interaktif; stdin 1 baris = 1 prompt)
 ```
 
 **Key binding (TTY):**
@@ -116,7 +117,7 @@ agent chat --json                  # output JSONL (non-interaktif; stdin 1 baris
 | `Ctrl+J` | **sisipkan baris baru** (multi-line, seperti Goose) — baris kontinuasi `  │ ` |
 | `Ctrl+C` | saat idle: bersihkan input; saat episode berjalan: **cancel episode** (graceful checkpoint), REPL tetap hidup; Ctrl+C kedua: keluar (130) |
 | `Ctrl+D` | keluar saat prompt kosong |
-| `Ctrl+R` / `↑` `↓` | pencarian / navigasi history prompt (`~/.local/share/agent/history`, 0600, secret diredaksi) |
+| `Ctrl+R` / `↑` `↓` | pencarian / navigasi history prompt (`~/.local/share/cavesson/history`, 0600, secret diredaksi) |
 
 Fallback multi-line bila terminal mengirim CR untuk Ctrl+J: set
 `[interactive].newline_key = "backslash-enter"` (akhiri baris dengan `\` lalu Enter) atau
@@ -132,10 +133,10 @@ Fallback multi-line bila terminal mengirim CR untuk Ctrl+J: set
 episode berikutnya tetap bisa dijalankan. `--max-turns` berlaku per episode.
 
 **Status sesi:** selama chat berjalan sesi berstatus `awaiting_input`; `/exit`, `Ctrl+D`, atau
-EOF menutup sesi (`completed`). Sesi chat tidak bisa di-`agent resume`; gunakan
-`agent chat --session <id>`. `agent run --prompt` (one-shot) tidak berubah perilakunya.
+EOF menutup sesi (`completed`). Sesi chat tidak bisa di-resume lewat `cavesson resume`; gunakan
+`cavesson chat --session <id>`. `cavesson run --prompt` (one-shot) tidak berubah perilakunya.
 
-**Konfigurasi `[interactive]`** (opsional, ada di template `agent config init`):
+**Konfigurasi `[interactive]`** (opsional, ada di template `cavesson config init`):
 
 ```toml
 [interactive]
@@ -145,7 +146,7 @@ spinner = true
 multiline = true              # Enter kirim, Ctrl+J baris baru
 newline_key = "ctrl+j"        # ctrl+j | alt+enter | backslash-enter
 history_size = 1000
-history_file = ""             # kosong = ~/.local/share/agent/history
+history_file = ""             # kosong = ~/.local/share/cavesson/history
 show_usage_footer = true      # footer turn/token/cost per episode
 ```
 
@@ -157,7 +158,7 @@ bisa diuji dan diskrip (lihat `tests/chat_integration.rs`).
 DeepSeek menyediakan API OpenAI-compatible, jadi pakai `kind = "openai"` dengan `base_url` DeepSeek:
 
 ```toml
-# .agent/config.toml
+# ~/.cavesson/config.toml (global) atau .agent/config.toml (repo)
 [provider]
 kind = "openai"
 base_url = "https://api.deepseek.com/v1"
@@ -166,8 +167,8 @@ api_key_env = "DEEPSEEK_API_KEY"  # isi key di env, bukan di file ini
 ```
 
 ```bash
-export DEEPSEEK_API_KEY=sk-...    # atau simpan di ~/.config/agent/env (chmod 600) lalu `source` dari ~/.bashrc
-agent run --prompt "perbaiki test gagal" --mode safe
+export DEEPSEEK_API_KEY=sk-...    # atau simpan di ~/.config/cavesson/env (chmod 600) lalu `source` dari ~/.bashrc
+cavesson run --prompt "perbaiki test gagal" --mode safe
 ```
 
 Fallback provider hanya diaktifkan bila API key-nya ada di environment; jika tidak, fallback di-skip.
@@ -197,11 +198,11 @@ Kompaksi bersifat budget-aware:
 
 `CLI flags` → `env` (`AGENT_MODE`, `AGENT_PROVIDER`, `AGENT_MODEL`, `AGENT_BASE_URL`,
 `AGENT_MAX_TURNS`, `AGENT_TIMEOUT_MS`, `AGENT_LOG_LEVEL`, `AGENT_OTLP_ENDPOINT`, `AGENT_API_KEY`)
-→ `.agent/config.toml` (repo) → `~/.config/agent/config.toml` (global) → defaults internal.
+→ `.agent/config.toml` (repo) → `~/.cavesson/config.toml` (global) → defaults internal.
 
 API key tidak pernah ditulis ke config/SQLite/log/trace; config hanya menyebut nama env var
 (`provider.api_key_env`). Menaruh `api_key` di file config ditolak (exit 2). Lihat
-`agent config init` untuk template lengkap.
+`cavesson config init` (global `~/.cavesson/config.toml`) atau `--repo` (`.agent/config.toml`) untuk template lengkap.
 
 ### Exit code (PRD §3.4)
 
@@ -245,7 +246,7 @@ API key tidak pernah ditulis ke config/SQLite/log/trace; config hanya menyebut n
 
 - Event log (`events`) adalah *source of truth*; checkpoint menyimpan snapshot percakapan + turn.
 - Setiap tool call punya `tool_call_id` + baris journal `tool_calls` (`started` → `completed`/`failed`).
-- Saat `agent resume`:
+- Saat `cavesson resume`:
   - tool yang sudah `completed` **tidak pernah dieksekusi ulang** — hasil dari SQLite diputar ulang ke riwayat (`replayed_from_store`);
   - tool read-only yang terputus (`started`) dijalankan ulang otomatis;
   - tool mutating yang terputus ditandai `ambiguous_after_crash` dan meminta konfirmasi
@@ -256,10 +257,10 @@ API key tidak pernah ditulis ke config/SQLite/log/trace; config hanya menyebut n
 ## Struktur proyek
 
 ```
-Cargo.toml            # bin `agent`, lib `harness`
+Cargo.toml            # bin `cavesson`, lib `cavesson`
 src/
   main.rs             # CLI (clap) + dispatch + signal handler
-  chat.rs             # REPL interaktif `agent chat` (editor Ctrl+J, slash commands, episode, sinyal)
+  chat.rs             # REPL interaktif `cavesson chat` (editor Ctrl+J, slash commands, episode, sinyal)
   agent.rs            # state machine, agent loop, approval, checkpoint, resume, cancel, episode chat
   config.rs           # Config, precedence, repo_hash, template config
   error.rs            # HarnessError + exit code contract
@@ -275,10 +276,11 @@ src/
   observe.rs          # tracing JSON redaksi, retensi, OTLP fallback, p95
   util.rs             # sha256, truncation, id, waktu
 tests/
-  cli_integration.rs  # 30 integration test one-shot/AC (menjalankan binary `agent` sungguhan)
-  chat_integration.rs # 12 test `agent chat` (multi-episode, slash, SIGINT, PTY Ctrl+J)
+  cli_integration.rs  # 30 integration test one-shot/AC (menjalankan binary `cavesson` sungguhan)
+  chat_integration.rs # 12 test `cavesson chat` (multi-episode, slash, SIGINT, PTY Ctrl+J)
 scripts/
   build-release.sh    # build binary statis musl + strip + verifikasi + paket dist/ + SHA256SUMS
+  generate-brand-assets.py  # generate assets/ (icon, logo, favicon, preview)
 ```
 
 ---

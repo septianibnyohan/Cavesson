@@ -7,25 +7,30 @@ use std::path::Path;
 use std::process::{Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
-const BIN: &str = env!("CARGO_BIN_EXE_agent");
+const BIN: &str = env!("CARGO_BIN_EXE_cavesson");
 
 struct Repo {
     dir: tempfile::TempDir,
+    home: tempfile::TempDir,
 }
 
 impl Repo {
     fn new() -> Self {
         let td = tempfile::tempdir().unwrap();
+        let home = tempfile::tempdir().unwrap();
         fs::create_dir_all(td.path().join(".agent")).unwrap();
         fs::write(
             td.path().join(".agent/config.toml"),
             "mode = \"safe\"\nmax_turns = 8\n\n[provider]\nkind = \"mock\"\nmodel = \"mock-1\"\n",
         )
         .unwrap();
-        Self { dir: td }
+        Self { dir: td, home }
     }
     fn path(&self) -> &Path {
         self.dir.path()
+    }
+    fn home(&self) -> &Path {
+        self.home.path()
     }
     fn write(&self, rel: &str, content: &str) {
         let p = self.path().join(rel);
@@ -46,6 +51,9 @@ fn agent_cmd(repo: &Repo, args: &[&str], script: Option<&Value>) -> Command {
     let mut c = Command::new(BIN);
     c.current_dir(repo.path())
         .args(args)
+        .env("HOME", repo.home.path())
+        .env_remove("XDG_CONFIG_HOME")
+        .env_remove("XDG_DATA_HOME")
         .env_remove("AGENT_API_KEY")
         .env_remove("AGENT_MODE")
         .env_remove("AGENT_PROVIDER")
@@ -591,8 +599,8 @@ fn ac4_tampered_trace_fails_hash_verification_with_exit_6() {
 
 #[test]
 fn ac5_episodic_memory_isolated_per_repo_and_respects_ttl() {
-    use harness::memory::MemoryManager;
-    use harness::store::Store;
+    use cavesson::memory::MemoryManager;
+    use cavesson::store::Store;
     use std::sync::Arc;
 
     let store = Arc::new(Store::open_in_memory().unwrap());
@@ -908,15 +916,41 @@ fn config_init_validate_show_and_precedence() {
     let repo = Repo::new();
     fs::remove_file(repo.path().join(".agent/config.toml")).unwrap();
 
+    // Default `config init` writes the global ~/.cavesson/config.toml
     let out = run(&repo, &["config", "init"], None);
     assert_eq!(code(&out), 0, "{}", stderr(&out));
-    assert!(repo.path().join(".agent/config.toml").exists());
+    let global_cfg = repo.home().join(".cavesson/config.toml");
+    assert!(
+        global_cfg.exists(),
+        "global config should exist at {:?}",
+        global_cfg
+    );
+    assert!(
+        stdout(&out).contains(".cavesson/config.toml"),
+        "{}",
+        stdout(&out)
+    );
     // init refuses to overwrite without --force
     assert_eq!(code(&run(&repo, &["config", "init"], None)), 2);
     assert_eq!(code(&run(&repo, &["config", "init", "--force"], None)), 0);
 
+    // --repo writes the repo-local .agent/config.toml instead
+    let out = run(&repo, &["config", "init", "--repo"], None);
+    assert_eq!(code(&out), 0, "{}", stderr(&out));
+    assert!(repo.path().join(".agent/config.toml").exists());
+    assert_eq!(code(&run(&repo, &["config", "init", "--repo"], None)), 2);
+    assert_eq!(
+        code(&run(&repo, &["config", "init", "--repo", "--force"], None)),
+        0
+    );
+
     let out = run(&repo, &["config", "validate"], None);
     assert_eq!(code(&out), 0, "{}", stderr(&out));
+    assert!(
+        stdout(&out).contains(".cavesson/config.toml"),
+        "global config path should be reported: {}",
+        stdout(&out)
+    );
 
     // env overrides file
     let out = agent_cmd(&repo, &["config", "validate"], None)
@@ -1373,11 +1407,11 @@ fn config_show_and_validate_do_not_require_network_or_api_key() {
 async fn llm_provider_enforces_streaming_tool_call_schema_gate_via_mock() {
     // Unit-level check that the OpenAI message conversion and router budget
     // wiring stay consistent without any network access.
-    use harness::config::Config;
+    use cavesson::config::Config;
     let mut cfg = Config::default();
-    cfg.provider.kind = harness::config::ProviderKind::Mock;
+    cfg.provider.kind = cavesson::config::ProviderKind::Mock;
     // Default fallback is Anthropic; without ANTHROPIC_API_KEY it is not wired in.
-    let router = harness::agent::build_router(&cfg);
+    let router = cavesson::agent::build_router(&cfg);
     assert_eq!(router.primary().kind(), "mock");
     if std::env::var("ANTHROPIC_API_KEY").is_ok() {
         assert!(router.fallback().is_some());
@@ -1389,11 +1423,11 @@ async fn llm_provider_enforces_streaming_tool_call_schema_gate_via_mock() {
     }
 
     // Mock fallback needs no credentials and is always wired in.
-    cfg.fallback_provider = Some(harness::config::ProviderConfig {
-        kind: harness::config::ProviderKind::Mock,
+    cfg.fallback_provider = Some(cavesson::config::ProviderConfig {
+        kind: cavesson::config::ProviderKind::Mock,
         ..Default::default()
     });
-    let router = harness::agent::build_router(&cfg);
+    let router = cavesson::agent::build_router(&cfg);
     assert!(router.fallback().is_some());
 }
 

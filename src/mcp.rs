@@ -88,7 +88,7 @@ impl McpClient {
                 json!({
                     "protocolVersion": "2024-11-05",
                     "capabilities": {},
-                    "clientInfo": {"name": "rust-agent-harness", "version": env!("CARGO_PKG_VERSION")}
+                    "clientInfo": {"name": env!("CARGO_PKG_NAME"), "version": env!("CARGO_PKG_VERSION")}
                 }),
             )
             .await?;
@@ -343,7 +343,7 @@ impl McpHub {
 }
 
 // ---------------------------------------------------------------------------
-// Config editing for `agent mcp add/remove`
+// Config editing for `cavesson mcp add/remove`
 // ---------------------------------------------------------------------------
 
 /// Add a server entry to the repo config (allowlist). Returns the config path.

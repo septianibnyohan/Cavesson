@@ -8,22 +8,24 @@ use std::io::Write;
 use std::path::Path;
 use std::process::{Command, Output, Stdio};
 
-const BIN: &str = env!("CARGO_BIN_EXE_agent");
+const BIN: &str = env!("CARGO_BIN_EXE_cavesson");
 
 struct Repo {
     dir: tempfile::TempDir,
+    home: tempfile::TempDir,
 }
 
 impl Repo {
     fn new() -> Self {
         let td = tempfile::tempdir().unwrap();
+        let home = tempfile::tempdir().unwrap();
         fs::create_dir_all(td.path().join(".agent")).unwrap();
         fs::write(
             td.path().join(".agent/config.toml"),
             "mode = \"safe\"\nmax_turns = 8\n\n[provider]\nkind = \"mock\"\nmodel = \"mock-1\"\n",
         )
         .unwrap();
-        Self { dir: td }
+        Self { dir: td, home }
     }
     fn path(&self) -> &Path {
         self.dir.path()
@@ -37,6 +39,9 @@ fn agent_cmd(repo: &Repo, args: &[&str], script: Option<&Value>) -> Command {
     let mut c = Command::new(BIN);
     c.current_dir(repo.path())
         .args(args)
+        .env("HOME", repo.home.path())
+        .env_remove("XDG_CONFIG_HOME")
+        .env_remove("XDG_DATA_HOME")
         .env_remove("AGENT_API_KEY")
         .env_remove("AGENT_MODE")
         .env_remove("AGENT_PROVIDER")
@@ -604,6 +609,9 @@ print(json.dumps({"status": os.waitstatus_to_exitcode(status), "out": out}))
         .arg(BIN)
         .arg(repo.path())
         .arg(&script)
+        .env("HOME", repo.home.path())
+        .env_remove("XDG_CONFIG_HOME")
+        .env_remove("XDG_DATA_HOME")
         .output()
         .expect("python3 is required for the PTY test");
     if !output.status.success() {

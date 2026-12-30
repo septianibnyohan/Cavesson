@@ -1,16 +1,16 @@
-//! `agent` — Rust AI Agent Harness CLI (PRD §3).
+//! `cavesson` — Cavesson AI agent harness CLI (PRD §3).
 
-use clap::{Parser, Subcommand};
-use harness::agent::{
+use cavesson::agent::{
     Agent, Approver, AutoApprover, DenyApprover, InteractiveApprover, RunOptions, RunOutcome, Ui,
 };
-use harness::config::{self, CliOverrides, Config};
-use harness::error::{HarnessError, Result, EXIT_CANCELLED, EXIT_FATAL, EXIT_OK, EXIT_USAGE};
-use harness::mcp;
-use harness::observe;
-use harness::replay::{self, ReplayMode};
-use harness::security::{ApprovalMode, SecretRedactor};
-use harness::store::Store;
+use cavesson::config::{self, CliOverrides, Config};
+use cavesson::error::{HarnessError, Result, EXIT_CANCELLED, EXIT_FATAL, EXIT_OK, EXIT_USAGE};
+use cavesson::mcp;
+use cavesson::observe;
+use cavesson::replay::{self, ReplayMode};
+use cavesson::security::{ApprovalMode, SecretRedactor};
+use cavesson::store::Store;
+use clap::{Parser, Subcommand};
 use serde_json::json;
 use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
@@ -19,9 +19,9 @@ use tokio_util::sync::CancellationToken;
 
 #[derive(Parser, Debug)]
 #[command(
-    name = "agent",
+    name = "cavesson",
     version,
-    about = "Rust AI Agent Harness — deterministic, secure, crash-recoverable code editing agent",
+    about = "Cavesson — deterministic, secure, crash-recoverable AI coding agent harness",
     long_about = None
 )]
 struct Cli {
@@ -108,7 +108,7 @@ enum Commands {
         #[command(subcommand)]
         command: SessionsCmd,
     },
-    /// Manage configuration (.agent/config.toml)
+    /// Manage configuration (~/.cavesson/config.toml and .agent/config.toml)
     Config {
         #[command(subcommand)]
         command: ConfigCmd,
@@ -144,10 +144,13 @@ enum SessionsCmd {
 
 #[derive(Subcommand, Debug)]
 enum ConfigCmd {
-    /// Write a default .agent/config.toml in the repository
+    /// Write the default config to ~/.cavesson/config.toml (or .agent/config.toml with --repo)
     Init {
         #[arg(long)]
         force: bool,
+        /// Write the repo-local .agent/config.toml instead of the global ~/.cavesson/config.toml
+        #[arg(long)]
+        repo: bool,
     },
     /// Validate the effective configuration
     Validate,
@@ -283,7 +286,7 @@ async fn run_cli(cli: Cli) -> Result<i32> {
             base_url,
             approve_pending,
         } => {
-            let opts = harness::chat::ChatOptions {
+            let opts = cavesson::chat::ChatOptions {
                 session,
                 continue_last,
                 json,
@@ -295,7 +298,7 @@ async fn run_cli(cli: Cli) -> Result<i32> {
                 base_url,
                 timeout,
             };
-            harness::chat::run(root, opts).await
+            cavesson::chat::run(root, opts).await
         }
         Commands::Resume {
             session_id,
@@ -354,7 +357,7 @@ async fn run_cli(cli: Cli) -> Result<i32> {
                     eprintln!(
                         "WARNING: live replay re-calls the configured LLM provider and may cause network side effects; results are diffed against the recorded trace."
                     );
-                    let router = harness::agent::build_router(&cfg);
+                    let router = cavesson::agent::build_router(&cfg);
                     let cancel = CancellationToken::new();
                     spawn_signal_handler(cancel.clone(), cfg.timeouts.cancel_grace_ms, false);
                     replay::replay_live(&store, &session_id, router, &redactor, &cancel).await?
@@ -549,8 +552,12 @@ async fn run_cli(cli: Cli) -> Result<i32> {
             }
         }
         Commands::Config { command } => match command {
-            ConfigCmd::Init { force } => {
-                let path = config::repo_config_path(&root);
+            ConfigCmd::Init { force, repo } => {
+                let path = if repo {
+                    config::repo_config_path(&root)
+                } else {
+                    config::global_config_path()
+                };
                 if path.exists() && !force {
                     return Err(HarnessError::Config(format!(
                         "{} already exists (use --force to overwrite)",
@@ -657,7 +664,7 @@ async fn run_cli(cli: Cli) -> Result<i32> {
                         .servers
                         .iter()
                         .find(|s| s.name == name)
-                        .ok_or_else(|| HarnessError::security("MCP_NOT_ALLOWLISTED", format!("MCP server '{}' is not in the allowlist; add it with `agent mcp add`", name)))?
+                        .ok_or_else(|| HarnessError::security("MCP_NOT_ALLOWLISTED", format!("MCP server '{}' is not in the allowlist; add it with `cavesson mcp add`", name)))?
                         .clone();
                     let redactor = Arc::new(SecretRedactor::new());
                     let mut client = mcp::McpClient::connect(&srv, redactor).await?;

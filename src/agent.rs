@@ -529,7 +529,7 @@ impl Agent {
     fn system_prompt(&self, prompt: &str) -> String {
         let memory = self.memory().render_for_prompt(prompt, 5);
         format!(
-            "You are rust-agent, a precise and careful coding agent working inside a local repository.\n\
+            "You are cavesson, a precise and careful coding agent working inside a local repository.\n\
              Repository root: {root}\n\
              Approval mode: {mode}\n\
              Rules:\n\
@@ -602,7 +602,7 @@ impl Agent {
         )?;
 
         self.ui.line(&format!(
-            "❯ agent run --session {} --mode {} (provider: {}:{})",
+            "❯ cavesson run --session {} --mode {} (provider: {}:{})",
             session_id,
             self.config.mode,
             self.router.primary().kind(),
@@ -643,13 +643,13 @@ impl Agent {
             .ok_or_else(|| HarnessError::Usage(format!("session '{}' not found", session_id)))?;
         if session.status == "completed" {
             return Err(HarnessError::Usage(format!(
-                "session '{}' is already completed; use `agent replay {}` to inspect it",
+                "session '{}' is already completed; use `cavesson replay {}` to inspect it",
                 session_id, session_id
             )));
         }
         if session.kind == "chat" && session.status == "awaiting_input" {
             return Err(HarnessError::Usage(format!(
-                "session '{}' is a chat session waiting for input; continue it with `agent chat --session {}`",
+                "session '{}' is a chat session waiting for input; continue it with `cavesson chat --session {}`",
                 session_id, session_id
             )));
         }
@@ -802,7 +802,7 @@ impl Agent {
                 .latest_chat_session(&self.repo_hash)?
                 .ok_or_else(|| {
                     HarnessError::Usage(
-                        "no chat session found for this repository; run `agent chat` to start one"
+                        "no chat session found for this repository; run `cavesson chat` to start one"
                             .into(),
                     )
                 })?;
@@ -863,7 +863,7 @@ impl Agent {
         }
         if session.kind != "chat" {
             return Err(HarnessError::Usage(format!(
-                "session '{}' is not a chat session; use `agent resume {}`",
+                "session '{}' is not a chat session; use `cavesson resume {}`",
                 session_id, session_id
             )));
         }

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build a fully static (musl) release of `agent` that runs on any Linux
+# Build a fully static (musl) release of `cavesson` that runs on any Linux
 # distribution/version with the same CPU architecture (no glibc dependency).
 #
 # Usage:
@@ -10,7 +10,7 @@
 #   1. $MUSL_CC if set
 #   2. `musl-gcc` on PATH (e.g. `sudo apt install musl-tools`)
 #   3. bootstrap: extract the distro's musl-tools/musl-dev/musl .deb into
-#      ${XDG_CACHE_HOME:-$HOME/.cache}/agent-musl-tools (no sudo required, x86_64 only)
+#      ${XDG_CACHE_HOME:-$HOME/.cache}/cavesson-musl-tools (no sudo required, x86_64 only)
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -18,9 +18,9 @@ cd "$ROOT"
 
 TARGET="${TARGET:-x86_64-unknown-linux-musl}"
 VERSION="$(sed -n 's/^version[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' Cargo.toml | head -n1)"
-NAME="rust-agent-harness-${VERSION}-${TARGET}"
-BIN="target/${TARGET}/release/agent"
-CACHE="${XDG_CACHE_HOME:-$HOME/.cache}/agent-musl-tools"
+NAME="cavesson-${VERSION}-${TARGET}"
+BIN="target/${TARGET}/release/cavesson"
+CACHE="${XDG_CACHE_HOME:-$HOME/.cache}/cavesson-musl-tools"
 
 log() { printf '==> %s\n' "$*"; }
 die() { printf 'error: %s\n' "$*" >&2; exit 1; }
@@ -111,10 +111,11 @@ log "smoke test"
 STAGE="dist/${NAME}"
 log "packaging dist/${NAME}.tar.gz"
 rm -rf "$STAGE"
-mkdir -p "$STAGE/${NAME}/docs"
-cp "$BIN" "$STAGE/${NAME}/agent"
+mkdir -p "$STAGE/${NAME}/docs" "$STAGE/${NAME}/assets"
+cp "$BIN" "$STAGE/${NAME}/cavesson"
 cp README.md "$STAGE/${NAME}/README.md"
-cp docs/* "$STAGE/${NAME}/docs/"
+cp docs/product.md docs/plan-interactive-loop.md docs/rust_ai_agent_harness_cli_v1_2_web_mockup.html "$STAGE/${NAME}/docs/"
+cp assets/* "$STAGE/${NAME}/assets/"
 [ -f "dist/RELEASE_NOTES-${VERSION}.md" ] && cp "dist/RELEASE_NOTES-${VERSION}.md" "$STAGE/${NAME}/"
 tar -C "$STAGE" -czf "dist/${NAME}.tar.gz" "$NAME"
 rm -rf "$STAGE"

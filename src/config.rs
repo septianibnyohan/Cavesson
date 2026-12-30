@@ -1,6 +1,6 @@
 //! Configuration loading with the PRD §3.2 precedence chain:
 //! CLI flags > environment > repo config (`.agent/config.toml`) > global config
-//! (`~/.config/agent/config.toml`) > internal defaults.
+//! (`~/.cavesson/config.toml`) > internal defaults.
 //!
 //! API keys are never stored in config files (PRD §3.3): config only names the
 //! environment variable to read the credential from.
@@ -304,7 +304,7 @@ impl Default for StorageConfig {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct InteractiveConfig {
-    /// Render style for `agent chat`: `plain` (current log style) or `pretty`.
+    /// Render style for `cavesson chat`: `plain` (current log style) or `pretty`.
     pub ui: String,
     /// `auto` | `always` | `never` (also honours the `NO_COLOR` env var).
     pub color: String,
@@ -422,9 +422,9 @@ pub struct LoadedConfig {
 }
 
 pub fn global_config_path() -> PathBuf {
-    dirs::config_dir()
+    dirs::home_dir()
         .unwrap_or_else(|| PathBuf::from("."))
-        .join("agent")
+        .join(".cavesson")
         .join("config.toml")
 }
 
@@ -707,9 +707,10 @@ pub fn resolve_api_key(provider: &ProviderConfig) -> Option<String> {
         .filter(|v| !v.trim().is_empty())
 }
 
-/// Default config file contents written by `agent config init`.
-pub const DEFAULT_CONFIG_TEMPLATE: &str = r#"# rust-agent harness configuration (repo-local)
-# Precedence: CLI flags > env vars > this file > global config > built-in defaults.
+/// Default config file contents written by `cavesson config init`.
+pub const DEFAULT_CONFIG_TEMPLATE: &str = r#"# cavesson configuration
+# Precedence: CLI flags > env vars > repo .agent/config.toml > this file > built-in defaults.
+# Default global location: ~/.cavesson/config.toml
 # NOTE: API keys are never stored here. Set the env var named by `api_key_env`.
 
 mode = "safe"            # safe | trusted | yolo
@@ -786,7 +787,7 @@ spinner = true
 multiline = true              # Enter submits, Ctrl+J inserts a newline
 newline_key = "ctrl+j"        # ctrl+j | alt+enter | backslash-enter
 history_size = 1000
-history_file = ""             # empty = ~/.local/share/agent/history
+history_file = ""             # empty = ~/.local/share/cavesson/history
 show_usage_footer = true
 
 # MCP servers must be listed here (allowlist) before they can be started.

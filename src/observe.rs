@@ -170,9 +170,9 @@ impl OtlpExporter {
         let safe_attrs = redactor.redact_json(&attributes);
         let payload = serde_json::json!({
             "resourceSpans": [{
-                "resource": {"attributes": [{"key": "service.name", "value": {"stringValue": "rust-agent-harness"}}]},
+                "resource": {"attributes": [{"key": "service.name", "value": {"stringValue": env!("CARGO_PKG_NAME")}}]},
                 "scopeSpans": [{
-                    "scope": {"name": "agent"},
+                    "scope": {"name": env!("CARGO_PKG_NAME")},
                     "spans": [{
                         "name": name,
                         "startTimeUnixNano": crate::util::now_millis() * 1_000_000,
