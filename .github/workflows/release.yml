@@ -21,7 +21,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-22.04, macos-14, windows-2022]
+        os: [ubuntu-22.04, macos-15-intel, windows-2022]
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -100,7 +100,10 @@ jobs:
 
   macos:
     name: macos (universal)
-    runs-on: macos-14
+    # The arm64 hosted runners (macos-14/macos-15/macos-latest) are not enabled for
+    # this account ("configuration not supported"), so build on the Intel runner and
+    # cross-compile aarch64-apple-darwin; the two binaries are merged with lipo.
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
