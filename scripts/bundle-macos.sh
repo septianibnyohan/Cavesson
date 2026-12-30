@@ -24,6 +24,22 @@ VERSION="$(sed -n 's/^version[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' Cargo.
 log() { printf '==> %s\n' "$*"; }
 die() { printf 'error: %s\n' "$*" >&2; exit 1; }
 
+# Hash every release artifact present in dist/. RELEASE_NOTES-*.md lives in the
+# repo root (dist/ is gitignored), so it may be absent in CI: only hash files
+# that actually exist.  (bash 3.2 on macOS: avoid arrays)
+write_sha256sums() {
+  local hasher="sha256sum"
+  command -v "$hasher" >/dev/null 2>&1 || hasher="shasum -a 256"
+  (
+    cd dist || exit 1
+    set --
+    for f in RELEASE_NOTES-*.md *.tar.gz *.deb *.rpm *.zip; do
+      if [ -f "$f" ]; then set -- "$@" "$f"; fi
+    done
+    if [ "$#" -gt 0 ]; then $hasher "$@" > SHA256SUMS; fi
+  )
+}
+
 [ "$(uname -s)" = "Darwin" ] || die "run this on macOS: it needs iconutil, lipo, codesign and ditto"
 [ -n "$VERSION" ] || die "cannot read version from Cargo.toml"
 
@@ -184,10 +200,7 @@ COPYFILE_DISABLE=1 tar -C "$STAGE" -czf "dist/${NAME}.tar.gz" "$NAME"
 rm -rf "$STAGE"
 
 # --- 6. Checksums -----------------------------------------------------------
-HASHER="sha256sum"
-if ! command -v sha256sum >/dev/null 2>&1; then
-  HASHER="shasum -a 256"
-fi
-( cd dist && $HASHER RELEASE_NOTES-*.md *.tar.gz 2>/dev/null > SHA256SUMS && cat SHA256SUMS )
+write_sha256sums
+cat dist/SHA256SUMS
 
 log "done: dist/${NAME}.tar.gz"

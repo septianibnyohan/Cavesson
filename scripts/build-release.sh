@@ -28,6 +28,22 @@ CACHE="${XDG_CACHE_HOME:-$HOME/.cache}/cavesson-musl-tools"
 log() { printf '==> %s\n' "$*"; }
 die() { printf 'error: %s\n' "$*" >&2; exit 1; }
 
+# Hash every release artifact present in dist/. RELEASE_NOTES-*.md lives in the
+# repo root (dist/ is gitignored), so it may be absent in CI: only hash files
+# that actually exist.
+write_sha256sums() {
+  local hasher="sha256sum"
+  command -v "$hasher" >/dev/null 2>&1 || hasher="shasum -a 256"
+  (
+    cd dist || exit 1
+    set --
+    for f in RELEASE_NOTES-*.md *.tar.gz *.deb *.rpm *.zip; do
+      if [ -f "$f" ]; then set -- "$@" "$f"; fi
+    done
+    if [ "$#" -gt 0 ]; then $hasher "$@" > SHA256SUMS; fi
+  )
+}
+
 [ -n "$VERSION" ] || die "cannot read version from Cargo.toml"
 
 TARGET_US="${TARGET//-/_}"
@@ -160,11 +176,14 @@ cp "$TUI_BIN" "$STAGE/${NAME}/cavesson-tui"
 cp README.md "$STAGE/${NAME}/README.md"
 cp docs/product.md docs/plan-interactive-loop.md docs/rust_ai_agent_harness_cli_v1_2_web_mockup.html "$STAGE/${NAME}/docs/"
 cp assets/* "$STAGE/${NAME}/assets/"
-[ -f "dist/RELEASE_NOTES-${VERSION}.md" ] && cp "dist/RELEASE_NOTES-${VERSION}.md" "$STAGE/${NAME}/"
+for notes in "RELEASE_NOTES-${VERSION}.md" "dist/RELEASE_NOTES-${VERSION}.md"; do
+  if [ -f "$notes" ]; then cp "$notes" "$STAGE/${NAME}/"; break; fi
+done
 tar -C "$STAGE" -czf "dist/${NAME}.tar.gz" "$NAME"
 rm -rf "$STAGE"
 
 # --- 6. Checksums -----------------------------------------------------------
-( cd dist && sha256sum RELEASE_NOTES-*.md *.tar.gz 2>/dev/null > SHA256SUMS && cat SHA256SUMS )
+write_sha256sums
+cat dist/SHA256SUMS
 
 log "done: dist/${NAME}.tar.gz"

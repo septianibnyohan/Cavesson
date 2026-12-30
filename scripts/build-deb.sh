@@ -44,6 +44,22 @@ STAGE="dist/_deb/${PKG}_${VERSION}_${DEB_ARCH}"
 log() { printf '==> %s\n' "$*"; }
 die() { printf 'error: %s\n' "$*" >&2; exit 1; }
 
+# Hash every release artifact present in dist/. RELEASE_NOTES-*.md lives in the
+# repo root (dist/ is gitignored), so it may be absent in CI: only hash files
+# that actually exist.
+write_sha256sums() {
+  local hasher="sha256sum"
+  command -v "$hasher" >/dev/null 2>&1 || hasher="shasum -a 256"
+  (
+    cd dist || exit 1
+    set --
+    for f in RELEASE_NOTES-*.md *.tar.gz *.deb *.rpm *.zip; do
+      if [ -f "$f" ]; then set -- "$@" "$f"; fi
+    done
+    if [ "$#" -gt 0 ]; then $hasher "$@" > SHA256SUMS; fi
+  )
+}
+
 [ -n "$VERSION" ] || die "cannot read version from Cargo.toml"
 command -v dpkg-deb >/dev/null 2>&1 || die "dpkg-deb not found"
 
@@ -87,8 +103,12 @@ install -m 0755 "$TUI_BIN" "$STAGE/usr/bin/cavesson-tui"
 install -m 0755 "$GUI_BIN" "$STAGE/usr/bin/cavesson-gui"
 install -m 0644 gui/icons/128x128.png "$STAGE/usr/share/icons/hicolor/128x128/apps/cavesson.png"
 install -m 0644 README.md "$STAGE/usr/share/doc/${PKG}/README.md"
-[ -f "dist/RELEASE_NOTES-${VERSION}.md" ] && \
-  install -m 0644 "dist/RELEASE_NOTES-${VERSION}.md" "$STAGE/usr/share/doc/${PKG}/RELEASE_NOTES.md"
+for notes in "RELEASE_NOTES-${VERSION}.md" "dist/RELEASE_NOTES-${VERSION}.md"; do
+  if [ -f "$notes" ]; then
+    install -m 0644 "$notes" "$STAGE/usr/share/doc/${PKG}/RELEASE_NOTES.md"
+    break
+  fi
+done
 cat > "$STAGE/usr/share/doc/${PKG}/copyright" <<TXT
 Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
 Upstream-Name: cavesson
@@ -188,6 +208,7 @@ rm -rf "dist/_deb"
 # --- 5. Verify + checksums --------------------------------------------------
 dpkg-deb --info "$OUT" | sed -n '1,25p'
 dpkg-deb --contents "$OUT" | sed 's/^/    /'
-( cd dist && sha256sum RELEASE_NOTES-*.md *.tar.gz *.deb 2>/dev/null > SHA256SUMS && grep -- '.deb$' SHA256SUMS )
+write_sha256sums
+grep -- '.deb$' dist/SHA256SUMS
 
 log "done: $OUT"
