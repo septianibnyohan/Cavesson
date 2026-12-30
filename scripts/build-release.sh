@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
-# Build a fully static (musl) release of `cavesson` that runs on any Linux
-# distribution/version with the same CPU architecture (no glibc dependency).
+# Build a fully static (musl) release of `cavesson` and `cavesson-tui` that runs on
+# any Linux distribution/version with the same CPU architecture (no glibc dependency).
+# The desktop GUI (`gui/`, Tauri) links WebKitGTK dynamically, so it is packaged
+# separately by scripts/build-gui.sh.
 #
 # Usage:
 #   scripts/build-release.sh                                    # x86_64-unknown-linux-musl
@@ -20,6 +22,7 @@ TARGET="${TARGET:-x86_64-unknown-linux-musl}"
 VERSION="$(sed -n 's/^version[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' Cargo.toml | head -n1)"
 NAME="cavesson-${VERSION}-${TARGET}"
 BIN="target/${TARGET}/release/cavesson"
+TUI_BIN="tui/target/${TARGET}/release/cavesson-tui"
 CACHE="${XDG_CACHE_HOME:-$HOME/.cache}/cavesson-musl-tools"
 
 log() { printf '==> %s\n' "$*"; }
@@ -83,6 +86,9 @@ fi
 log "building $TARGET (release)"
 cargo build --release --target "$TARGET"
 [ -x "$BIN" ] || die "binary not found: $BIN"
+log "building cavesson-tui $TARGET (release)"
+cargo build --release --target "$TARGET" --manifest-path tui/Cargo.toml
+[ -x "$TUI_BIN" ] || die "binary not found: $TUI_BIN"
 
 # --- 4. Strip + verify static ----------------------------------------------
 STRIP="${STRIP_CMD:-strip}"
@@ -94,18 +100,21 @@ if [ "${TARGET%%-*}" != "${HOST_TRIPLE%%-*}" ] && [ -z "${STRIP_CMD:-}" ]; then
   fi
 fi
 log "stripping with $STRIP"
-"$STRIP" "$BIN"
+"$STRIP" "$BIN" "$TUI_BIN"
 
 if [[ "$TARGET" == *-musl ]] && command -v ldd >/dev/null 2>&1; then
-  if ! ldd "$BIN" 2>&1 | grep -qiE 'not a dynamic executable|statically linked'; then
-    ldd "$BIN" >&2 || true
-    die "binary is not statically linked"
-  fi
+  for b in "$BIN" "$TUI_BIN"; do
+    if ! ldd "$b" 2>&1 | grep -qiE 'not a dynamic executable|statically linked'; then
+      ldd "$b" >&2 || true
+      die "$b is not statically linked"
+    fi
+  done
 fi
-file "$BIN" || true
+file "$BIN" "$TUI_BIN" || true
 
 log "smoke test"
 "$BIN" --version
+"$TUI_BIN" --version
 
 # --- 5. Package -------------------------------------------------------------
 STAGE="dist/${NAME}"
@@ -113,6 +122,7 @@ log "packaging dist/${NAME}.tar.gz"
 rm -rf "$STAGE"
 mkdir -p "$STAGE/${NAME}/docs" "$STAGE/${NAME}/assets"
 cp "$BIN" "$STAGE/${NAME}/cavesson"
+cp "$TUI_BIN" "$STAGE/${NAME}/cavesson-tui"
 cp README.md "$STAGE/${NAME}/README.md"
 cp docs/product.md docs/plan-interactive-loop.md docs/rust_ai_agent_harness_cli_v1_2_web_mockup.html "$STAGE/${NAME}/docs/"
 cp assets/* "$STAGE/${NAME}/assets/"

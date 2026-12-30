@@ -56,8 +56,7 @@ impl Drop for TerminalGuard {
 pub async fn run(root: PathBuf, opts: ChatOptions) -> Result<i32> {
     if !std::io::stdin().is_terminal() || !std::io::stdout().is_terminal() {
         return Err(HarnessError::Usage(
-            "`cavesson tui` needs an interactive terminal; use `cavesson chat` for pipes/scripts"
-                .into(),
+            "the TUI needs an interactive terminal; use `cavesson chat` for pipes/scripts".into(),
         ));
     }
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<Msg>();
