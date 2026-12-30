@@ -1,4 +1,16 @@
+# build output
 /target
 **/*.rs.bk
+
+# local harness state and release artifacts
 .agent/
 /dist
+
+# local notes (may contain secrets)
+/docs/ganti_model.md
+
+# secrets and editor/OS junk
+.env
+.env.*
+*.log
+.DS_Store
