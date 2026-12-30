@@ -81,6 +81,31 @@ enum Commands {
         #[arg(long, alias = "yes")]
         approve_pending: bool,
     },
+    /// Full-screen terminal UI (same sessions and slash commands as `chat`)
+    #[cfg(feature = "tui")]
+    Tui {
+        /// Continue an existing chat session by id
+        #[arg(long)]
+        session: Option<String>,
+        /// Continue the most recent chat session in this repository
+        #[arg(long = "continue", alias = "continue-last", alias = "resume-last")]
+        continue_last: bool,
+        #[arg(long)]
+        mode: Option<String>,
+        #[arg(long)]
+        max_turns: Option<u32>,
+        #[arg(long)]
+        timeout: Option<u64>,
+        #[arg(long)]
+        provider: Option<String>,
+        #[arg(long)]
+        model: Option<String>,
+        #[arg(long)]
+        base_url: Option<String>,
+        /// Approve all confirmation prompts automatically
+        #[arg(long, alias = "yes")]
+        approve_pending: bool,
+    },
     /// Resume an interrupted session from its latest checkpoint
     Resume {
         session_id: String,
@@ -299,6 +324,32 @@ async fn run_cli(cli: Cli) -> Result<i32> {
                 timeout,
             };
             cavesson::chat::run(root, opts).await
+        }
+        #[cfg(feature = "tui")]
+        Commands::Tui {
+            session,
+            continue_last,
+            mode,
+            max_turns,
+            timeout,
+            provider,
+            model,
+            base_url,
+            approve_pending,
+        } => {
+            let opts = cavesson::chat::ChatOptions {
+                session,
+                continue_last,
+                json: false,
+                max_turns,
+                approve_pending,
+                mode,
+                provider,
+                model,
+                base_url,
+                timeout,
+            };
+            cavesson::tui::run(root, opts).await
         }
         Commands::Resume {
             session_id,

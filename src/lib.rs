@@ -3,6 +3,7 @@
 pub mod agent;
 pub mod chat;
 pub mod config;
+pub mod engine;
 pub mod error;
 pub mod llm;
 pub mod mcp;
@@ -14,4 +15,6 @@ pub mod schema;
 pub mod security;
 pub mod store;
 pub mod tools;
+#[cfg(feature = "tui")]
+pub mod tui;
 pub mod util;

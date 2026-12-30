@@ -13,6 +13,11 @@ path = "src/main.rs"
 name = "cavesson"
 path = "src/lib.rs"
 
+[features]
+default = ["tui"]
+# Full-screen terminal UI (`cavesson tui`). The desktop GUI builds without it.
+tui = ["dep:ratatui", "dep:unicode-width"]
+
 [dependencies]
 clap = { version = "4", features = ["derive", "env"] }
 tokio = { version = "1", features = ["full"] }
@@ -34,6 +39,8 @@ ignore = "0.4"
 dirs = "7"
 libc = "0.2"
 rustyline = "19"
+ratatui = { version = "0.30", optional = true }
+unicode-width = { version = "0.2", optional = true }
 
 [dev-dependencies]
 tempfile = "3"

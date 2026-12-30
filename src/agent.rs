@@ -3,6 +3,7 @@
 //! Checkpointing → (Planning | Completed), with Cancelled / Failed sinks.
 
 use crate::config::{repo_hash as compute_repo_hash, Config};
+use crate::engine::UiEvent;
 use crate::error::{HarnessError, Result, EXIT_BUDGET, EXIT_CANCELLED, EXIT_OK, EXIT_SECURITY};
 use crate::llm::{
     build_provider, to_tool_defs, ChatMessage, LlmRequest, ModelRouter, Role, ToolCall,
@@ -258,30 +259,107 @@ impl Approver for InteractiveApprover {
 // UI sink
 // ---------------------------------------------------------------------------
 
+/// Receiver of structured UI events (used by the TUI and the desktop GUI).
+pub type EventSink = Arc<dyn Fn(UiEvent) + Send + Sync>;
+
 #[derive(Clone)]
 pub struct Ui {
     pub json: bool,
     pub silent: bool,
+    /// Use ANSI colors (stdout is a terminal and `NO_COLOR` is not set).
+    pub color: bool,
+    /// When set, nothing is printed: every message becomes a [`UiEvent`].
+    pub sink: Option<EventSink>,
 }
 
 impl Ui {
     pub fn terminal(json: bool) -> Self {
+        use std::io::IsTerminal;
         Self {
             json,
             silent: false,
+            color: std::io::stdout().is_terminal() && std::env::var_os("NO_COLOR").is_none(),
+            sink: None,
         }
     }
     pub fn silent() -> Self {
         Self {
             json: false,
             silent: true,
+            color: false,
+            sink: None,
         }
     }
+    /// A UI that forwards structured events instead of printing (TUI / GUI).
+    pub fn with_sink(sink: EventSink) -> Self {
+        Self {
+            json: false,
+            silent: false,
+            color: false,
+            sink: Some(sink),
+        }
+    }
+
+    /// Wrap `text` in an ANSI style (e.g. "32" green, "2" dim) when colors are on.
+    pub fn paint(&self, code: &str, text: &str) -> String {
+        if self.color {
+            format!("\x1b[{}m{}\x1b[0m", code, text)
+        } else {
+            text.to_string()
+        }
+    }
+
+    /// Send a structured event to the sink (no-op for plain terminal / JSON).
+    pub fn emit(&self, ev: UiEvent) {
+        if self.silent {
+            return;
+        }
+        if let Some(sink) = &self.sink {
+            sink(ev);
+        }
+    }
+
+    /// Print a progress message. JSON mode receives `plain` (stable, machine
+    /// readable); a terminal receives the friendlier `pretty` text. An empty
+    /// `pretty` hides the message from humans (terminal and sink alike).
+    pub fn pretty(&self, plain: &str, pretty: &str) {
+        if self.silent {
+            return;
+        }
+        if self.sink.is_some() {
+            if !pretty.is_empty() {
+                self.emit(UiEvent::Log {
+                    message: plain.to_string(),
+                });
+            }
+        } else if self.json {
+            println!("{}", json!({"event": "log", "message": plain}));
+        } else if !pretty.is_empty() {
+            println!("{}", pretty);
+        }
+    }
+
+    /// Like [`Ui::pretty`], but front-ends with a sink get the structured `ev`.
+    pub fn step(&self, ev: UiEvent, plain: &str, pretty: &str) {
+        if self.silent {
+            return;
+        }
+        if self.sink.is_some() {
+            self.emit(ev);
+        } else {
+            self.pretty(plain, pretty);
+        }
+    }
+
     pub fn text_delta(&self, s: &str) {
         if self.silent {
             return;
         }
-        if self.json {
+        if self.sink.is_some() {
+            self.emit(UiEvent::Delta {
+                text: s.to_string(),
+            });
+        } else if self.json {
             println!("{}", json!({"event": "assistant.delta", "text": s}));
         } else {
             use std::io::Write;
@@ -290,7 +368,12 @@ impl Ui {
         }
     }
     pub fn end_text(&self) {
-        if !self.silent && !self.json {
+        if self.silent {
+            return;
+        }
+        if self.sink.is_some() {
+            self.emit(UiEvent::EndText);
+        } else if !self.json {
             println!();
         }
     }
@@ -298,7 +381,11 @@ impl Ui {
         if self.silent {
             return;
         }
-        if self.json {
+        if self.sink.is_some() {
+            self.emit(UiEvent::Log {
+                message: msg.to_string(),
+            });
+        } else if self.json {
             println!("{}", json!({"event": "log", "message": msg}));
         } else {
             println!("{}", msg);
@@ -308,7 +395,12 @@ impl Ui {
         if self.silent {
             return;
         }
-        if self.json {
+        if self.sink.is_some() {
+            self.emit(UiEvent::Metrics {
+                kind: kind.to_string(),
+                data,
+            });
+        } else if self.json {
             println!("{}", json!({"event": kind, "data": data}));
         }
     }
@@ -1310,8 +1402,14 @@ impl Agent {
                 Some("running"),
                 json!({"turn": seq, "turn_in_episode": turn, "episode": sctx.episode}),
             )?;
-            self.ui
-                .line(&format!("[turn {}/{}] planning", turn, max_turns));
+            self.ui.step(
+                UiEvent::Turn { turn, max_turns },
+                &format!("[turn {}/{}] planning", turn, max_turns),
+                &format!(
+                    "\n{}",
+                    self.ui.paint("1;36", &format!("━━ Turn {} ━━", turn))
+                ),
+            );
 
             // On the final allowed turn, disable tools and nudge the model to
             // answer, so the run ends with a final answer instead of being cut
@@ -1551,15 +1649,31 @@ impl Agent {
                 )?;
 
                 if sctx.chat {
-                    self.ui.line(&format!(
-                        "[done] episode {} finished in {} turns (session {})",
-                        sctx.episode, turn, sctx.session_id
-                    ));
+                    // The chat footer already summarises the episode for humans.
+                    self.ui.pretty(
+                        &format!(
+                            "[done] episode {} finished in {} turns (session {})",
+                            sctx.episode, turn, sctx.session_id
+                        ),
+                        "",
+                    );
                 } else {
-                    self.ui.line(&format!(
-                        "[exit 0] completed in {} turns (session {})",
-                        turn, sctx.session_id
-                    ));
+                    self.ui.pretty(
+                        &format!(
+                            "[exit 0] completed in {} turns (session {})",
+                            turn, sctx.session_id
+                        ),
+                        &format!(
+                            "\n{}",
+                            self.ui.paint(
+                                "1;32",
+                                &format!(
+                                    "✓ Completed in {} turn(s) · session {}",
+                                    turn, sctx.session_id
+                                )
+                            )
+                        ),
+                    );
                 }
                 return Ok(RunOutcome::new(
                     &sctx.session_id,
@@ -1581,11 +1695,14 @@ impl Agent {
                 resp.tool_calls.clone(),
             ));
             for tc in &resp.tool_calls {
-                self.ui.line(&format!(
-                    "[assistant] tool_call {} {}",
-                    tc.name,
-                    truncate(&tc.arguments, 200)
-                ));
+                self.ui.pretty(
+                    &format!(
+                        "[assistant] tool_call {} {}",
+                        tc.name,
+                        truncate(&tc.arguments, 200)
+                    ),
+                    "",
+                );
             }
             // Loop back: pending tool calls will be validated & executed.
         }
@@ -1765,10 +1882,15 @@ impl Agent {
             );
             if perm == Permission::Prompt {
                 let summary = self.approval_summary(&tc.name, &args);
-                self.ui.line(&format!(
-                    "[approval] requesting confirmation for {}",
-                    tc.name
-                ));
+                let note = format!("[approval] requesting confirmation for {}", tc.name);
+                self.ui.step(
+                    UiEvent::Metrics {
+                        kind: "approval.requested".into(),
+                        data: json!({"tool": tc.name}),
+                    },
+                    &note,
+                    &note,
+                );
                 self.append_event(
                     &sctx.session_id,
                     Some(seq),
@@ -1831,11 +1953,23 @@ impl Agent {
                 Some("started"),
                 json!({"tool": tc.name, "arguments": args}),
             )?;
-            self.ui.line(&format!(
-                "[tool] running {} {}",
-                tc.name,
-                truncate(&tc.arguments, 160)
-            ));
+            self.ui.step(
+                UiEvent::ToolStarted {
+                    name: tc.name.clone(),
+                    summary: summarize_args(&tc.name, &tc.arguments),
+                },
+                &format!(
+                    "[tool] running {} {}",
+                    tc.name,
+                    truncate(&tc.arguments, 160)
+                ),
+                &format!(
+                    "  {} {}  {}",
+                    self.ui.paint("33", "▸"),
+                    self.ui.paint("1", &tc.name),
+                    self.ui.paint("2", &summarize_args(&tc.name, &tc.arguments))
+                ),
+            );
             self.otlp.export_span(
                 "tool.execution",
                 json!({"session_id": sctx.session_id, "tool": tc.name, "tool_call_id": tc.id}),
@@ -1921,12 +2055,24 @@ impl Agent {
                             }),
                         )?;
                     }
-                    self.ui.line(&format!(
-                        "[tool] {} ok ({} ms, sha256:{})",
-                        tc.name,
-                        elapsed_ms,
-                        &hash[..12.min(hash.len())]
-                    ));
+                    self.ui.step(
+                        UiEvent::ToolFinished {
+                            name: tc.name.clone(),
+                            ok: true,
+                            ms: elapsed_ms,
+                            detail: String::new(),
+                        },
+                        &format!(
+                            "[tool] {} ok ({} ms, sha256:{})",
+                            tc.name,
+                            elapsed_ms,
+                            &hash[..12.min(hash.len())]
+                        ),
+                        &format!(
+                            "    {}",
+                            self.ui.paint("32", &format!("✓ ok · {} ms", elapsed_ms))
+                        ),
+                    );
                     sctx.messages
                         .push(ChatMessage::tool_result(tc.id.clone(), safe_output));
                 }
@@ -1975,16 +2121,51 @@ impl Agent {
                         &json!({"error": msg}),
                     )?;
 
+                    // In interactive chat a blocked tool call (e.g. a path outside
+                    // the workspace) is enforced and audited above, but must not
+                    // kill the session: report the refusal to the model and let it
+                    // recover. Non-interactive `run` keeps the strict fail-fast
+                    // behaviour (exit code 5).
+                    let class = if sctx.chat && is_security {
+                        crate::error::ToolErrorClass::Recoverable
+                    } else {
+                        class
+                    };
                     match class {
                         crate::error::ToolErrorClass::Fatal => {
+                            self.ui.emit(UiEvent::ToolFinished {
+                                name: tc.name.clone(),
+                                ok: false,
+                                ms: elapsed_ms,
+                                detail: truncate(&msg, 200),
+                            });
                             return Ok(ToolPhaseOutcome::Failed {
                                 message: format!("fatal tool error ({}): {}", tc.name, msg),
                                 code: e.exit_code(),
                             });
                         }
                         crate::error::ToolErrorClass::Recoverable => {
-                            self.ui
-                                .line(&format!("[tool] {} failed (recoverable): {}", tc.name, msg));
+                            let short =
+                                msg.strip_prefix("recoverable tool error: ").unwrap_or(&msg);
+                            self.ui.step(
+                                UiEvent::ToolFinished {
+                                    name: tc.name.clone(),
+                                    ok: false,
+                                    ms: elapsed_ms,
+                                    detail: truncate(short, 200),
+                                },
+                                &format!("[tool] {} failed (recoverable): {}", tc.name, msg),
+                                &format!(
+                                    "    {}",
+                                    self.ui.paint(
+                                        "33",
+                                        &format!(
+                                            "✗ {} — the agent will retry",
+                                            truncate(short, 160)
+                                        )
+                                    )
+                                ),
+                            );
                             sctx.messages.push(ChatMessage::tool_result(
                                 tc.id.clone(),
                                 json!({"error": msg, "recoverable": true}).to_string(),
@@ -2083,10 +2264,20 @@ impl Agent {
             "cancelled"
         };
         self.store.update_session_status(&sctx.session_id, status)?;
-        self.ui.line(&format!(
-            "[exit 3] cancelled gracefully (session {})",
-            sctx.session_id
-        ));
+        self.ui.step(
+            UiEvent::Cancelled,
+            &format!(
+                "[exit 3] cancelled gracefully (session {})",
+                sctx.session_id
+            ),
+            &format!(
+                "\n{}",
+                self.ui.paint(
+                    "1;33",
+                    &format!("■ Turn cancelled gracefully · session {}", sctx.session_id)
+                )
+            ),
+        );
         Ok(RunOutcome::new(
             &sctx.session_id,
             "cancelled",
@@ -2121,7 +2312,18 @@ impl Agent {
             "failed"
         };
         self.store.update_session_status(&sctx.session_id, status)?;
-        self.ui.line(&format!("[exit {}] {}", code, msg));
+        self.ui.step(
+            UiEvent::Failed {
+                code,
+                message: msg.clone(),
+            },
+            &format!("[exit {}] {}", code, msg),
+            &format!(
+                "\n{}",
+                self.ui
+                    .paint("1;31", &format!("✗ Stopped (exit {}): {}", code, msg))
+            ),
+        );
         Ok(RunOutcome::new(
             &sctx.session_id,
             "failed",
@@ -2168,6 +2370,27 @@ fn first_user_prompt(messages: &[ChatMessage]) -> String {
         .find(|m| m.role == Role::User)
         .and_then(|m| m.content.clone())
         .unwrap_or_default()
+}
+
+/// One-line, human-friendly description of a tool call's arguments.
+pub fn summarize_args(tool: &str, raw: &str) -> String {
+    let one_line = |t: &str| truncate(&t.split_whitespace().collect::<Vec<_>>().join(" "), 110);
+    if let Ok(v) = serde_json::from_str::<Value>(raw) {
+        if tool == "apply_patch" {
+            if let Some(d) = v.get("diff").and_then(|d| d.as_str()) {
+                return one_line(&describe_patch_targets(d));
+            }
+        }
+        for key in ["command", "path", "query", "pattern", "url", "name"] {
+            if let Some(t) = v.get(key).and_then(|t| t.as_str()) {
+                return one_line(t);
+            }
+        }
+        if v.as_object().map(|o| o.is_empty()).unwrap_or(false) {
+            return String::new();
+        }
+    }
+    one_line(raw)
 }
 
 fn truncate(s: &str, n: usize) -> String {

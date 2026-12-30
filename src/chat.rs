@@ -208,7 +208,7 @@ pub fn parse_slash(input: &str) -> Option<SlashCommand> {
     })
 }
 
-enum SlashAction {
+pub(crate) enum SlashAction {
     Continue,
     Exit,
 }
@@ -241,15 +241,11 @@ fn help_text() -> String {
 }
 
 fn say(agent: &Agent, msg: &str) {
-    if agent.ui.json {
-        println!("{}", json!({"event": "log", "message": msg}));
-    } else {
-        println!("{}", msg);
-    }
+    agent.ui.line(msg);
 }
 
 #[allow(clippy::too_many_arguments)]
-fn handle_slash(
+pub(crate) fn handle_slash(
     cmd: SlashCommand,
     agent: &mut Agent,
     session_id: &mut String,
@@ -349,8 +345,13 @@ fn handle_slash(
             Some(m) => {
                 let mode: ApprovalMode = m.parse()?;
                 agent.set_mode(mode);
-                let ap = pick_chat_approver(mode, opts.approve_pending, interactive, agent.ui.json);
-                agent.set_approver(ap);
+                // Front-ends with an event sink (TUI / GUI) keep their own
+                // approver; only the line REPL swaps it.
+                if agent.ui.sink.is_none() {
+                    let ap =
+                        pick_chat_approver(mode, opts.approve_pending, interactive, agent.ui.json);
+                    agent.set_approver(ap);
+                }
                 say(agent, &format!("mode → {}", agent.config.mode));
             }
         },
@@ -445,11 +446,7 @@ fn handle_slash(
             let redactor = SecretRedactor::new();
             let v = serde_json::to_value(&agent.config)?;
             let msg = serde_json::to_string_pretty(&redactor.redact_json(&v))?;
-            if agent.ui.json {
-                println!("{}", json!({"event": "log", "message": msg}));
-            } else {
-                println!("{}", msg);
-            }
+            say(agent, &msg);
         }
         SlashCommand::Mcp => {
             if agent.config.mcp.servers.is_empty() {
@@ -753,7 +750,7 @@ fn spawn_chat_signal_handler(cancel: CancelHandle, active: Arc<AtomicBool>, grac
     });
 }
 
-fn init_observability(root: &Path, cfg: &Config) {
+pub(crate) fn init_observability(root: &Path, cfg: &Config) {
     let redactor = Arc::new(SecretRedactor::new());
     let dir = match &cfg.observability.log_dir {
         Some(d) if Path::new(d).is_absolute() => PathBuf::from(d),
@@ -816,20 +813,24 @@ async fn run_episode(
                 );
             } else if show_footer {
                 let usage = agent.router.usage();
-                let status = if outcome.status == "completed" {
-                    "done".to_string()
+                let ok = outcome.status == "completed";
+                let status = if ok {
+                    agent.ui.paint("1;32", "✓ Done")
                 } else {
-                    format!("{} (exit {})", outcome.status, outcome.exit_code)
+                    agent.ui.paint(
+                        "1;31",
+                        &format!("✗ {} (exit {})", outcome.status, outcome.exit_code),
+                    )
                 };
-                println!(
-                    "  ⏺ {} · {} turn(s) · {} in / {} out · ${:.4} · session {}",
-                    status,
+                let details = format!(
+                    "{} turn(s) · {} in / {} out tokens · ${:.4} · {}",
                     turns,
                     usage.input_tokens,
                     usage.output_tokens,
                     usage.cost_usd,
                     outcome.session_id
                 );
+                println!("\n{}  {}\n", status, agent.ui.paint("2", &details));
             }
         }
         Err(e) => {
@@ -854,6 +855,42 @@ async fn run_episode(
 // ---------------------------------------------------------------------------
 // Entry point
 // ---------------------------------------------------------------------------
+
+/// Printed when the chat ends (/exit, Ctrl+D, end of piped input): which
+/// session was used, a short usage summary, and how to come back to it.
+fn print_exit_summary(agent: &Agent, session_id: &str) {
+    let ui = &agent.ui;
+    println!();
+    println!("{}", ui.paint("1;36", "━━ Session closed ━━"));
+    println!(
+        "  {}  {}",
+        ui.paint("2", "Session "),
+        ui.paint("1", session_id)
+    );
+    if let Ok(Some(s)) = agent.store.get_session(session_id) {
+        println!(
+            "  {}  {} turn(s) · {} in / {} out tokens · ${:.4}",
+            ui.paint("2", "Usage   "),
+            s.turn,
+            s.input_tokens,
+            s.output_tokens,
+            s.cost_usd
+        );
+        println!("  {}  {}", ui.paint("2", "Repo    "), s.repo_root);
+        if !s.prompt.trim().is_empty() {
+            println!(
+                "  {}  {}",
+                ui.paint("2", "Prompt  "),
+                truncate_str(&s.prompt.replace('\n', " "), 80)
+            );
+        }
+    }
+    println!(
+        "  {}  {}",
+        ui.paint("2", "Resume  "),
+        ui.paint("32", &format!("cavesson chat --session {}", session_id))
+    );
+}
 
 pub async fn run(root: PathBuf, opts: ChatOptions) -> Result<i32> {
     let root = std::fs::canonicalize(&root).unwrap_or(root);
@@ -1006,8 +1043,8 @@ pub async fn run(root: PathBuf, opts: ChatOptions) -> Result<i32> {
             "{}",
             json!({"event": "chat.finished", "session_id": session_id, "exit_code": EXIT_OK})
         );
-    } else if interactive {
-        println!("[chat] session {} closed", session_id);
+    } else {
+        print_exit_summary(&agent, &session_id);
     }
     Ok(EXIT_OK)
 }

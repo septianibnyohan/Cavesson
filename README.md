@@ -312,6 +312,28 @@ state machine (transisi legal & ilegal), episodic memory isolation/TTL, dan rete
 
 ---
 
+## Antarmuka: CLI loop, TUI, dan GUI
+
+Ketiganya memakai satu mesin yang sama (`src/engine.rs`): sesi, slash command, approval, dan
+penyimpanan SQLite identik, jadi sesi bisa dilanjutkan di antarmuka mana pun
+(`cavesson chat --session <id>`).
+
+| Antarmuka | Perintah | Catatan |
+|---|---|---|
+| CLI loop | `cavesson chat` | REPL baris; mendukung pipe dan `--json` |
+| TUI | `cavesson tui` | layar penuh (ratatui): riwayat, scroll, dialog approval, Tab melengkapi `/command` |
+| GUI | `cd gui && cargo run --release -- [PATH] [--mode yolo] ...` | Tauri v2, sidebar sesi, dialog approval |
+
+Tombol TUI: `Enter` kirim · `Ctrl+J` / `\`+`Enter` baris baru · `Esc`/`Ctrl+C` batalkan turn ·
+`PgUp`/`PgDn`/mouse scroll · `Ctrl+D` keluar · approval `y` / `a` (selalu) / `n`.
+
+Saat keluar, ketiganya mencetak ringkasan sesi beserta perintah untuk melanjutkannya.
+
+**GUI (Tauri)** adalah crate terpisah di `gui/` agar CLI tetap tanpa dependensi GTK/WebKit.
+Prasyarat Linux: `sudo apt install pkg-config libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev librsvg2-dev`.
+Pratinjau tanpa Tauri/Rust: buka `gui/preview/index.html` di browser (backend palsu).
+Build tanpa TUI: `cargo build --no-default-features`.
+
 ## Batasan v1.0 (sesuai Non-Goals / roadmap PRD)
 
 - **Semantic retrieval** (embedding, `semantic_chunks`) ditunda ke v1.1 — tabel SQLite sudah disiapkan.
@@ -320,4 +342,4 @@ state machine (transisi legal & ilegal), episodic memory isolation/TTL, dan rete
 - **Kompresi payload trace & benchmark TTFT** adalah v1.1.
 - Windows: `run_command` memakai PowerShell dan kill via `Child::kill` (Job Objects belum diimplementasikan);
   disarankan WSL2 Ubuntu.
-- Antarmuka hanya CLI (tidak ada GUI/Web).
+- Antarmuka: CLI (`chat`, `run`, ...), TUI layar penuh (`cavesson tui`) dan GUI desktop Tauri (`gui/`). Tidak ada UI Web/remote.

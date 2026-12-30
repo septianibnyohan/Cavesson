@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Cavesson</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="app">
+    <aside id="sidebar">
+      <div class="brand"><img src="icon.png" alt="" width="26" height="26"><span>cavesson</span></div>
+      <button id="new-session" class="btn primary" type="button">+ New session</button>
+      <div class="side-title">Sessions</div>
+      <ul id="sessions" aria-label="Sessions"></ul>
+      <div class="side-foot" id="repo-name"></div>
+    </aside>
+
+    <main>
+      <header id="topbar">
+        <div class="session-line">
+          <span class="muted">session</span>
+          <code id="session-id">–</code>
+          <button id="copy-session" class="icon-btn" type="button" title="Copy session id">⧉</button>
+        </div>
+        <div class="badges">
+          <span id="badge-mode" class="badge">–</span>
+          <span id="badge-model" class="badge subtle">–</span>
+        </div>
+      </header>
+
+      <section id="chat" aria-live="polite">
+        <div id="messages"></div>
+        <div id="empty" class="empty">
+          <h1>What should we work on?</h1>
+          <p>Describe a task and press <kbd>Enter</kbd>. Commands start with <kbd>/</kbd> — try <code>/help</code>.</p>
+          <p class="muted"><kbd>Shift</kbd>+<kbd>Enter</kbd> adds a new line · <kbd>Esc</kbd> stops a running turn</p>
+        </div>
+        <button id="jump" class="jump" type="button" hidden>↓ New messages</button>
+      </section>
+
+      <div id="slash-menu" role="listbox" hidden></div>
+      <form id="composer" autocomplete="off">
+        <textarea id="input" rows="1" spellcheck="false"
+                  placeholder="Message cavesson…  (Enter to send, Shift+Enter for a new line)"></textarea>
+        <button id="stop" class="btn danger" type="button" hidden>Stop</button>
+        <button id="send" class="btn primary" type="submit">Send</button>
+      </form>
+      <footer id="status">
+        <span id="busy-label" class="busy" hidden><i class="spinner"></i><span id="busy-text">working</span></span>
+        <span id="usage" class="muted"></span>
+      </footer>
+    </main>
+  </div>
+
+  <div id="approval" class="overlay" hidden role="dialog" aria-modal="true" aria-labelledby="approval-title">
+    <div class="dialog">
+      <h2 id="approval-title">Approval required</h2>
+      <div class="dialog-meta"><b id="approval-tool"></b><span class="muted" id="approval-mode"></span></div>
+      <div id="approval-warn" class="warn" hidden>⚠ This call was interrupted earlier — it may already have run.</div>
+      <pre id="approval-summary"></pre>
+      <div class="dialog-actions">
+        <button id="ap-approve" class="btn ok" type="button"><u>Y</u>es, run it</button>
+        <button id="ap-always" class="btn warn" type="button"><u>A</u>lways allow</button>
+        <button id="ap-deny" class="btn danger" type="button"><u>N</u>o, deny</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="fatal" class="overlay" hidden>
+    <div class="dialog">
+      <h2>Cavesson could not start</h2>
+      <pre id="fatal-text"></pre>
+      <p class="muted">Check <code>.agent/config.toml</code> or the launch options, then reopen the app.</p>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
