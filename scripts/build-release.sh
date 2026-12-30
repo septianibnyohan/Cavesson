@@ -69,6 +69,23 @@ EOF
   C_RESOLVED="$CACHE/bin/musl-gcc"
 }
 
+# musl-gcc specs older than musl 1.2.3 (Ubuntu 22.04 ships 1.2.2) have no
+# static-pie rules. rustc still passes -static-pie for *-musl, and gcc then
+# links a *dynamically* linked binary (interpreter /lib/ld-musl-x86_64.so.1)
+# that dies at startup. Detect that and fall back to a plain static (non-PIE) link.
+musl_static_pie_ok() { # $1 = musl C compiler
+  local cc="$1" tmp
+  tmp="$(mktemp -d)"
+  printf 'int main(void){return 0;}\n' > "$tmp/t.c"
+  if "$cc" -static-pie -o "$tmp/t" "$tmp/t.c" >/dev/null 2>&1 \
+     && ! readelf -l "$tmp/t" 2>/dev/null | grep -q INTERP; then
+    rm -rf "$tmp"
+    return 0
+  fi
+  rm -rf "$tmp"
+  return 1
+}
+
 if [[ "$TARGET" == *-musl ]]; then
   if [ -n "${MUSL_CC:-}" ]; then
     C_RESOLVED="$MUSL_CC"
@@ -80,6 +97,12 @@ if [[ "$TARGET" == *-musl ]]; then
   log "musl C compiler: $C_RESOLVED"
   export "$CC_VAR=$C_RESOLVED"
   export "$LINKER_VAR=$C_RESOLVED"
+  if ! musl_static_pie_ok "$C_RESOLVED"; then
+    log "musl C toolchain has no static-pie support: linking a static non-PIE binary instead"
+    RF_VAR="CARGO_TARGET_${TARGET^^}_RUSTFLAGS"
+    RF_VAR="${RF_VAR//-/_}"
+    export "$RF_VAR=-C relocation-model=static"
+  fi
 fi
 
 # --- 3. Build ---------------------------------------------------------------
@@ -104,9 +127,20 @@ log "stripping with $STRIP"
 
 if [[ "$TARGET" == *-musl ]] && command -v ldd >/dev/null 2>&1; then
   for b in "$BIN" "$TUI_BIN"; do
-    if ! ldd "$b" 2>&1 | grep -qiE 'not a dynamic executable|statically linked'; then
-      ldd "$b" >&2 || true
+    # `ldd` exits 1 for "not a dynamic executable", so capture the output first:
+    # with `pipefail` the pipeline itself would be considered a failure.
+    LDD_OUT="$(ldd "$b" 2>&1 || true)"
+    if ! printf '%s\n' "$LDD_OUT" | grep -qiE 'not a dynamic executable|statically linked'; then
+      printf '%s\n' "$LDD_OUT" >&2
       die "$b is not statically linked"
+    fi
+  done
+  # ldd is not reliable here: a musl *dynamic* binary can still print
+  # "statically linked". A PT_INTERP program header is the real proof that the
+  # binary needs a dynamic loader at runtime.
+  for b in "$BIN" "$TUI_BIN"; do
+    if readelf -l "$b" 2>/dev/null | grep -q INTERP; then
+      die "$b has a dynamic interpreter (PT_INTERP); expected a static binary"
     fi
   done
 fi
