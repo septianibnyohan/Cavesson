@@ -102,6 +102,7 @@ scripts/build-deb.sh                     # .deb (Ubuntu/Pop!_OS/Debian)
 scripts/build-rpm.sh                     # .rpm (Fedora/RHEL; butuh rpmbuild)
 scripts/bundle-macos.sh                  # Cavesson.app + CLI + TUI (jalankan di macOS)
 scripts/package-windows.ps1              # zip ketiga .exe (PowerShell)
+scripts/build-windows-cross.sh           # zip ketiga .exe dari Linux (zig, tanpa Windows)
 ```
 
 Otomasi: `.github/workflows/release.yml` jalan saat tag `v*` di-push (atau manual via
@@ -125,6 +126,14 @@ Catatan per platform:
   (tanpa jendela console). Batasan yang sama seperti di daftar Non-Goals: `run_command`
   lewat PowerShell dan pembatalan hanya `Child::kill` (Job Objects belum ada).
 - **Pop!_OS** — tidak ada paket khusus; `.deb` Ubuntu dipakai langsung.
+- **Cross-build Windows dari Linux** — `scripts/build-windows-cross.sh` memakai
+  `cargo-zigbuild` + zig (diunduh otomatis ke `~/.cache/cavesson-tools`, tanpa sudo).
+  Zig diambil dari ziglang.org dan `cargo-zigbuild` dipasang lewat `cargo install`.
+  Hasilnya `x86_64-pc-windows-gnu` yang hanya bergantung pada DLL sistem (tanpa
+  `libgcc`/`libwinpthread`), dengan GUI FLTK `--features bundled`.
+- **Cross-build macOS dari Linux tidak didukung** — linker butuh Apple SDK
+  (`framework CoreFoundation` dan kawan-kawan), yang hanya bisa diambil dari Xcode.
+  Pakai macOS asli atau job `macos` di `.github/workflows/release.yml`.
 
 ---
 
