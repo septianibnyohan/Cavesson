@@ -199,7 +199,7 @@ dependencies = [
 
 [[package]]
 name = "cavesson"
-version = "1.5.0"
+version = "1.6.0"
 dependencies = [
  "chrono",
  "clap",
@@ -226,7 +226,7 @@ dependencies = [
 
 [[package]]
 name = "cavesson-tui"
-version = "1.5.0"
+version = "1.6.0"
 dependencies = [
  "cavesson",
  "ratatui",

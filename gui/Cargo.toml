@@ -1,6 +1,6 @@
 [package]
 name = "cavesson-gui"
-version = "1.5.0"
+version = "1.6.0"
 edition = "2021"
 description = "Cavesson desktop GUI (FLTK) — same engine, sessions and commands as `cavesson chat`"
 license = "MIT"
