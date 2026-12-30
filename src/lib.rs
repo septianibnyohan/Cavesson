@@ -15,6 +15,4 @@ pub mod schema;
 pub mod security;
 pub mod store;
 pub mod tools;
-#[cfg(feature = "tui")]
-pub mod tui;
 pub mod util;

@@ -81,30 +81,11 @@ enum Commands {
         #[arg(long, alias = "yes")]
         approve_pending: bool,
     },
-    /// Full-screen terminal UI (same sessions and slash commands as `chat`)
-    #[cfg(feature = "tui")]
+    /// Full-screen terminal UI (launches the `cavesson-tui` binary from `tui/`)
     Tui {
-        /// Continue an existing chat session by id
-        #[arg(long)]
-        session: Option<String>,
-        /// Continue the most recent chat session in this repository
-        #[arg(long = "continue", alias = "continue-last", alias = "resume-last")]
-        continue_last: bool,
-        #[arg(long)]
-        mode: Option<String>,
-        #[arg(long)]
-        max_turns: Option<u32>,
-        #[arg(long)]
-        timeout: Option<u64>,
-        #[arg(long)]
-        provider: Option<String>,
-        #[arg(long)]
-        model: Option<String>,
-        #[arg(long)]
-        base_url: Option<String>,
-        /// Approve all confirmation prompts automatically
-        #[arg(long, alias = "yes")]
-        approve_pending: bool,
+        /// Arguments passed through to `cavesson-tui` (try `cavesson tui --help`)
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        args: Vec<String>,
     },
     /// Resume an interrupted session from its latest checkpoint
     Resume {
@@ -233,6 +214,61 @@ fn main() -> std::process::ExitCode {
     std::process::ExitCode::from(code as u8)
 }
 
+/// Find `cavesson-tui` next to this executable, then on `PATH`.
+fn find_tui_binary() -> Option<PathBuf> {
+    let name = if cfg!(windows) {
+        "cavesson-tui.exe"
+    } else {
+        "cavesson-tui"
+    };
+    if let Some(dir) = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(|d| d.to_path_buf()))
+    {
+        let p = dir.join(name);
+        if p.is_file() {
+            return Some(p);
+        }
+    }
+    std::env::var_os("PATH").and_then(|paths| {
+        std::env::split_paths(&paths)
+            .map(|d| d.join(name))
+            .find(|p| p.is_file())
+    })
+}
+
+/// `cavesson tui [ARGS]` — hand over to the separate `cavesson-tui` binary.
+fn launch_tui(args: Vec<String>) -> Result<i32> {
+    let bin = find_tui_binary().ok_or_else(|| {
+        HarnessError::Usage(
+            "`cavesson-tui` was not found next to `cavesson` or on PATH; build it with \
+             `cargo build --release --manifest-path tui/Cargo.toml` and copy \
+             `tui/target/release/cavesson-tui` beside the `cavesson` binary"
+                .into(),
+        )
+    })?;
+    let mut cmd = std::process::Command::new(&bin);
+    cmd.args(&args);
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        // Replaces this process; only returns if the exec failed.
+        let err = cmd.exec();
+        Err(HarnessError::Fatal(format!(
+            "cannot start {}: {}",
+            bin.display(),
+            err
+        )))
+    }
+    #[cfg(not(unix))]
+    {
+        let status = cmd
+            .status()
+            .map_err(|e| HarnessError::Fatal(format!("cannot start {}: {}", bin.display(), e)))?;
+        Ok(status.code().unwrap_or(EXIT_FATAL))
+    }
+}
+
 fn repo_root() -> Result<PathBuf> {
     let cwd = std::env::current_dir()?;
     Ok(std::fs::canonicalize(&cwd).unwrap_or(cwd))
@@ -325,32 +361,7 @@ async fn run_cli(cli: Cli) -> Result<i32> {
             };
             cavesson::chat::run(root, opts).await
         }
-        #[cfg(feature = "tui")]
-        Commands::Tui {
-            session,
-            continue_last,
-            mode,
-            max_turns,
-            timeout,
-            provider,
-            model,
-            base_url,
-            approve_pending,
-        } => {
-            let opts = cavesson::chat::ChatOptions {
-                session,
-                continue_last,
-                json: false,
-                max_turns,
-                approve_pending,
-                mode,
-                provider,
-                model,
-                base_url,
-                timeout,
-            };
-            cavesson::tui::run(root, opts).await
-        }
+        Commands::Tui { args } => launch_tui(args),
         Commands::Resume {
             session_id,
             approve_pending,

@@ -1,0 +1,24 @@
+[package]
+name = "cavesson-tui"
+version = "1.3.0"
+edition = "2021"
+description = "Cavesson full-screen terminal UI — same engine, sessions and commands as `cavesson chat`"
+license = "MIT"
+
+[[bin]]
+name = "cavesson-tui"
+path = "src/main.rs"
+
+[lib]
+name = "cavesson_tui"
+path = "src/lib.rs"
+
+# Standalone workspace (like `gui/`): the CLI crate in the parent directory
+# keeps building without ratatui.
+[workspace]
+
+[dependencies]
+cavesson = { path = ".." }
+ratatui = "0.30"
+unicode-width = "0.2"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time"] }

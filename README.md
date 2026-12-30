@@ -318,21 +318,32 @@ Ketiganya memakai satu mesin yang sama (`src/engine.rs`): sesi, slash command, a
 penyimpanan SQLite identik, jadi sesi bisa dilanjutkan di antarmuka mana pun
 (`cavesson chat --session <id>`).
 
-| Antarmuka | Perintah | Catatan |
-|---|---|---|
-| CLI loop | `cavesson chat` | REPL baris; mendukung pipe dan `--json` |
-| TUI | `cavesson tui` | layar penuh (ratatui): riwayat, scroll, dialog approval, Tab melengkapi `/command` |
-| GUI | `cd gui && cargo run --release -- [PATH] [--mode yolo] ...` | Tauri v2, sidebar sesi, dialog approval |
+| Antarmuka | Folder | Jalankan | Catatan |
+|---|---|---|---|
+| CLI loop | `src/chat.rs` | `cavesson chat` | REPL baris; mendukung pipe dan `--json` |
+| TUI | `tui/` | `cavesson tui` atau `cavesson-tui` | layar penuh (ratatui): riwayat, scroll, dialog approval, Tab melengkapi `/command` |
+| GUI | `gui/` | `cd gui && cargo run --release -- [PATH] [--mode yolo]` | Tauri v2, sidebar sesi, dialog approval |
 
-Tombol TUI: `Enter` kirim · `Ctrl+J` / `\`+`Enter` baris baru · `Esc`/`Ctrl+C` batalkan turn ·
-`PgUp`/`PgDn`/mouse scroll · `Ctrl+D` keluar · approval `y` / `a` (selalu) / `n`.
+`tui/` dan `gui/` adalah crate terpisah (workspace sendiri) agar binary `cavesson` tetap kecil dan
+tanpa dependensi ratatui / GTK / WebKit.
+
+**TUI** — build lalu taruh di sebelah binary utama agar `cavesson tui` menemukannya:
+
+```bash
+cargo build --release                                   # target/release/cavesson
+cargo build --release --manifest-path tui/Cargo.toml    # tui/target/release/cavesson-tui
+cp tui/target/release/cavesson-tui target/release/      # opsional: untuk `cavesson tui`
+cavesson tui --mode yolo        # = cavesson-tui --mode yolo (opsi sama: --session, --continue, --model, ...)
+```
+
+Tombol: `Enter` kirim · `Ctrl+J` / `\`+`Enter` baris baru · `Esc`/`Ctrl+C` batalkan turn ·
+`PgUp`/`PgDn`/mouse scroll · `Tab` lengkapi `/command` · `Ctrl+D` keluar · approval `y` / `a` (selalu) / `n`.
+
+**GUI (Tauri)** — prasyarat Linux:
+`sudo apt install pkg-config libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev librsvg2-dev`.
+Pratinjau tanpa Tauri/Rust: buka `gui/preview/index.html` di browser (backend palsu).
 
 Saat keluar, ketiganya mencetak ringkasan sesi beserta perintah untuk melanjutkannya.
-
-**GUI (Tauri)** adalah crate terpisah di `gui/` agar CLI tetap tanpa dependensi GTK/WebKit.
-Prasyarat Linux: `sudo apt install pkg-config libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev librsvg2-dev`.
-Pratinjau tanpa Tauri/Rust: buka `gui/preview/index.html` di browser (backend palsu).
-Build tanpa TUI: `cargo build --no-default-features`.
 
 ## Batasan v1.0 (sesuai Non-Goals / roadmap PRD)
 
