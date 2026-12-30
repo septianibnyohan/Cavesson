@@ -328,7 +328,8 @@ Lihat `cavesson config init [--repo]` untuk template lengkap.
 Cargo.toml            # bin `cavesson`, lib `cavesson`
 src/
   main.rs             # CLI (clap) + dispatch + signal handler
-  chat.rs             # REPL interaktif `cavesson chat` (editor Ctrl+J, slash commands, episode, sinyal)
+  chat.rs             # lapisan CLI `cavesson chat` (editor Ctrl+J, pipe/JSONL, sinyal)
+  engine.rs           # SATU mesin untuk CLI/TUI/GUI: ChatOptions, slash command, episode, Engine (event sink), parse_launch_args
   agent.rs            # state machine, agent loop, approval, checkpoint, resume, cancel, episode chat
   config.rs           # Config, precedence, repo_hash, template config
   error.rs            # HarnessError + exit code contract
@@ -346,6 +347,7 @@ src/
 tests/
   cli_integration.rs  # 30 integration test one-shot/AC (menjalankan binary `cavesson` sungguhan)
   chat_integration.rs # 12 test `cavesson chat` (multi-episode, slash, SIGINT, PTY Ctrl+J)
+  engine_integration.rs # 7 test `engine::Engine` yang dipakai TUI dan GUI (event, approval, slash, sesi)
 scripts/
   build-release.sh    # build binary statis musl + strip + verifikasi + paket dist/ + SHA256SUMS
   generate-brand-assets.py  # generate assets/ (icon, logo, favicon, preview)
@@ -382,13 +384,17 @@ state machine (transisi legal & ilegal), episodic memory isolation/TTL, dan rete
 
 ## Antarmuka: CLI loop, TUI, dan GUI
 
-Ketiganya memakai satu mesin yang sama (`src/engine.rs`): sesi, slash command, approval, dan
-penyimpanan SQLite identik, jadi sesi bisa dilanjutkan di antarmuka mana pun
-(`cavesson chat --session <id>`).
+Ketiganya memakai satu mesin yang sama (`src/engine.rs`): `ChatOptions`, parser + eksekutor
+slash command, eksekusi episode, approval, dan penyimpanan SQLite identik, jadi sesi bisa
+dilanjutkan di antarmuka mana pun (`cavesson chat --session <id>`).
+
+* `src/engine.rs` — mesinnya: dipakai TUI/GUI lewat `engine::Engine`, dipakai CLI langsung.
+* `src/chat.rs` — **bukan** duplikat mesin: hanya lapisan CLI (rustyline/editor, pipe, JSONL,
+  handler sinyal) yang memanggil `engine::{parse_slash, handle_slash, run_episode}`.
 
 | Antarmuka | Folder | Jalankan | Catatan |
 |---|---|---|---|
-| CLI loop | `src/chat.rs` | `cavesson chat` | REPL baris; mendukung pipe dan `--json` |
+| CLI loop | `src/chat.rs` (lapisan CLI) | `cavesson chat` | REPL baris; mendukung pipe dan `--json`; semua logika di `src/engine.rs` |
 | TUI | `tui/` | `cavesson tui` atau `cavesson-tui` | layar penuh (ratatui): riwayat, scroll, dialog approval, Tab melengkapi `/command` |
 | GUI | `gui/` | `cd gui && cargo run --release -- [PATH] [--mode yolo]` | FLTK (X11 native), sidebar sesi, dialog approval |
 

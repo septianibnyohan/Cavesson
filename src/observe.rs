@@ -1,6 +1,7 @@
 //! Observability (PRD §10): structured JSON logs with secret redaction,
 //! file rotation by retention, and non-blocking OTLP export with local fallback.
 
+use crate::config::Config;
 use crate::security::SecretRedactor;
 use std::fs::{File, OpenOptions};
 use std::io::{self, Write};
@@ -8,6 +9,29 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 use tracing_subscriber::fmt::MakeWriter;
+
+/// Directory the structured logs are written to. A configured `log_dir` that is
+/// relative is resolved against the repository root; the default is
+/// `<root>/.agent/logs`. Shared by every front-end (`cavesson run/chat`,
+/// `cavesson tui`, the GUI) so they all log identically.
+pub fn log_dir(root: &Path, cfg: &Config) -> PathBuf {
+    match &cfg.observability.log_dir {
+        Some(d) if Path::new(d).is_absolute() => PathBuf::from(d),
+        Some(d) => root.join(d),
+        None => root.join(".agent").join("logs"),
+    }
+}
+
+/// Initialise logging for this process: create the log directory, enforce the
+/// retention policy and install the redacting tracing subscriber. Used by every
+/// front-end so all of them log identically.
+pub fn init(root: &Path, cfg: &Config) {
+    let redactor = Arc::new(SecretRedactor::new());
+    let dir = log_dir(root, cfg);
+    let _ = std::fs::create_dir_all(&dir);
+    let _ = enforce_log_retention(&dir, cfg.observability.log_retention_days);
+    init_tracing(&cfg.observability.log_level, Some(&dir), false, redactor);
+}
 
 /// Writer that redacts every chunk before it reaches the log file.
 pub struct RedactingFileWriter {

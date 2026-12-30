@@ -2,8 +2,7 @@
 
 use crate::app::{Action, App};
 use cavesson::agent::EventSink;
-use cavesson::chat::ChatOptions;
-use cavesson::engine::{Engine, UiEvent};
+use cavesson::engine::{ChatOptions, Engine, UiEvent};
 use cavesson::error::{HarnessError, Result};
 use ratatui::crossterm::event::{
     self, DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, EnableMouseCapture,

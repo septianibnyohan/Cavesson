@@ -673,7 +673,7 @@ async fn run_cli(cli: Cli) -> Result<i32> {
             };
             let loaded = config::load(&root, &overrides)?;
             let cfg = loaded.config;
-            init_observability(&root, &cfg);
+            observe::init(&root, &cfg);
             let approver = pick_approver(cfg.mode, approve_pending, json);
             let cancel = CancellationToken::new();
             spawn_signal_handler(cancel.clone(), cfg.timeouts.cancel_grace_ms, true);
@@ -702,7 +702,7 @@ async fn run_cli(cli: Cli) -> Result<i32> {
             base_url,
             approve_pending,
         } => {
-            let opts = cavesson::chat::ChatOptions {
+            let opts = cavesson::engine::ChatOptions {
                 session,
                 continue_last,
                 json,
@@ -731,7 +731,7 @@ async fn run_cli(cli: Cli) -> Result<i32> {
             };
             let loaded = config::load(&root, &overrides)?;
             let cfg = loaded.config;
-            init_observability(&root, &cfg);
+            observe::init(&root, &cfg);
             let approver = pick_approver(cfg.mode, approve_pending, json);
             let cancel = CancellationToken::new();
             spawn_signal_handler(cancel.clone(), cfg.timeouts.cancel_grace_ms, true);
@@ -936,7 +936,7 @@ async fn run_cli(cli: Cli) -> Result<i32> {
                     let removed = store.prune_sessions(&cutoff_iso)?;
                     let expired_mem = store.prune_expired_memory()?;
                     // Also enforce log retention.
-                    let log_dir = log_dir(&root, &cfg);
+                    let log_dir = observe::log_dir(&root, &cfg);
                     let logs_removed = observe::enforce_log_retention(
                         &log_dir,
                         cfg.observability.log_retention_days,
@@ -1104,22 +1104,6 @@ async fn run_cli(cli: Cli) -> Result<i32> {
                 }
             }
         }
-    }
-}
-
-fn init_observability(root: &Path, cfg: &Config) {
-    let redactor = Arc::new(SecretRedactor::new());
-    let dir = log_dir(root, cfg);
-    let _ = std::fs::create_dir_all(&dir);
-    let _ = observe::enforce_log_retention(&dir, cfg.observability.log_retention_days);
-    observe::init_tracing(&cfg.observability.log_level, Some(&dir), false, redactor);
-}
-
-fn log_dir(root: &Path, cfg: &Config) -> PathBuf {
-    match &cfg.observability.log_dir {
-        Some(d) if Path::new(d).is_absolute() => PathBuf::from(d),
-        Some(d) => root.join(d),
-        None => root.join(".agent").join("logs"),
     }
 }
 

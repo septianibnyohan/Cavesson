@@ -1,8 +1,8 @@
-//! Tests for the UI-agnostic engine that backs both the TUI and the GUI.
+//! Tests for the shared engine (`cavesson::engine`) that backs the CLI loop,
+//! the TUI and the GUI.
 
 use cavesson::agent::EventSink;
-use cavesson::chat::ChatOptions;
-use cavesson::engine::{ApprovalChoice, Engine, UiEvent};
+use cavesson::engine::{ApprovalChoice, ChatOptions, Engine, UiEvent};
 use serde_json::{json, Value};
 use std::fs;
 use std::sync::{Arc, Mutex};

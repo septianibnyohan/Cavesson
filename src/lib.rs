@@ -1,4 +1,8 @@
 //! Cavesson — library surface used by the `cavesson` binary and tests.
+//!
+//! Module map for the three interfaces: [`engine`] holds the one chat machine
+//! they all run on (`ChatOptions`, slash commands, episodes, `Engine`), while
+//! [`chat`] is only the terminal/CLI shell around it.
 
 pub mod agent;
 pub mod chat;
