@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Build a fully static (musl) release of `cavesson` and `cavesson-tui` that runs on
 # any Linux distribution/version with the same CPU architecture (no glibc dependency).
-# The desktop GUI (`gui/`, Tauri) links WebKitGTK dynamically, so it is packaged
+# The desktop GUI (`gui/`, FLTK/X11) links X11/Pango/Cairo dynamically, so it is packaged
 # separately by scripts/build-gui.sh.
 #
 # Usage:

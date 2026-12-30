@@ -16,9 +16,9 @@ memory terisolasi per repo, dan security guard (workspace jail, approval, redaks
 cargo build --release            # binary: target/release/cavesson
 
 cd /path/to/your/repo
-cavesson config init             # tulis ~/.cavesson/config.toml (template global)
-# atau: cavesson config init --repo   # tulis .agent/config.toml (repo-local, override global)
-export AGENT_API_KEY=sk-...      # API key TIDAK pernah disimpan di file config
+cavesson config                  # wizard interaktif [provider]: kind, base_url, model, api_key
+# API key disimpan di ~/.config/cavesson/env (chmod 600), BUKAN di file config
+# (opsi lain: cavesson config init [--repo] untuk template lengkap)
 
 cavesson run --prompt "perbaiki test yang gagal" --mode safe
 cavesson chat                       # loop interaktif (Enter kirim, Ctrl+J baris baru)
@@ -93,7 +93,7 @@ atau zig) lalu `TARGET=aarch64-unknown-linux-musl MUSL_CC=<compiler> scripts/bui
 | `cavesson resume <session_id> [--approve-pending] [--max-turns N] [--json]` | Lanjut dari checkpoint terakhir |
 | `cavesson replay <session_id> --mode mock\|live [--verify-hash] [--json]` | Rekonstruksi sesi |
 | `cavesson sessions list \| inspect <id> \| prune [--older-than 30d] [--json]` | Manajemen sesi |
-| `cavesson config init [--force] [--repo] \| validate \| show` | Manajemen konfigurasi (default global `~/.cavesson/config.toml`; `--repo` untuk `.agent/config.toml`) |
+| `cavesson config [--repo \| --global] \| config init [--force] [--repo] \| validate \| show` | `config` tanpa subcommand = wizard `[provider]` (kind, base_url, model, api_key); default update `.agent/config.toml` bila ada, else global `~/.cavesson/config.toml` |
 | `cavesson mcp list \| add <name> --command C [--arg A]... [--timeout-ms N] \| test <name> \| remove <name>` | MCP allowlist (stdio) |
 
 ### Mode chat interaktif (`cavesson chat`)
@@ -201,8 +201,23 @@ Kompaksi bersifat budget-aware:
 → `.agent/config.toml` (repo) → `~/.cavesson/config.toml` (global) → defaults internal.
 
 API key tidak pernah ditulis ke config/SQLite/log/trace; config hanya menyebut nama env var
-(`provider.api_key_env`). Menaruh `api_key` di file config ditolak (exit 2). Lihat
-`cavesson config init` (global `~/.cavesson/config.toml`) atau `--repo` (`.agent/config.toml`) untuk template lengkap.
+(`provider.api_key_env`). Menaruh `api_key` di file config ditolak (exit 2). Jalankan
+`cavesson config` untuk wizard interaktif (`kind`, `base_url`, `model`, `api_key`). `kind`
+menerima `openai`, `anthropic`, `deepseek`, `openrouter`, `groq`, `gemini`, atau `mock`
+(provider OpenAI-compatible disimpan sebagai `kind = "openai"` dengan `base_url` preset).
+Key yang diisi disimpan ke `~/.config/cavesson/env` (mode 0600) sebagai variabel environment
+milik provider, lalu otomatis dimuat saat startup (env var yang sudah ada di shell tetap menang):
+
+| Provider | Variabel env |
+| --- | --- |
+| OpenAI | `OPENAI_API_KEY` |
+| Anthropic | `ANTHROPIC_API_KEY` |
+| DeepSeek | `DEEPSEEK_API_KEY` |
+| OpenRouter | `OPENROUTER_API_KEY` |
+| Groq | `GROQ_API_KEY` |
+| Gemini | `GOOGLE_API_KEY` |
+
+Lihat `cavesson config init [--repo]` untuk template lengkap.
 
 ### Exit code (PRD §3.4)
 
@@ -322,10 +337,10 @@ penyimpanan SQLite identik, jadi sesi bisa dilanjutkan di antarmuka mana pun
 |---|---|---|---|
 | CLI loop | `src/chat.rs` | `cavesson chat` | REPL baris; mendukung pipe dan `--json` |
 | TUI | `tui/` | `cavesson tui` atau `cavesson-tui` | layar penuh (ratatui): riwayat, scroll, dialog approval, Tab melengkapi `/command` |
-| GUI | `gui/` | `cd gui && cargo run --release -- [PATH] [--mode yolo]` | Tauri v2, sidebar sesi, dialog approval |
+| GUI | `gui/` | `cd gui && cargo run --release -- [PATH] [--mode yolo]` | FLTK (X11 native), sidebar sesi, dialog approval |
 
 `tui/` dan `gui/` adalah crate terpisah (workspace sendiri) agar binary `cavesson` tetap kecil dan
-tanpa dependensi ratatui / GTK / WebKit.
+tanpa dependensi ratatui / FLTK / X11.
 
 **TUI** — build lalu taruh di sebelah binary utama agar `cavesson tui` menemukannya:
 
@@ -339,9 +354,10 @@ cavesson tui --mode yolo        # = cavesson-tui --mode yolo (opsi sama: --sessi
 Tombol: `Enter` kirim · `Ctrl+J` / `\`+`Enter` baris baru · `Esc`/`Ctrl+C` batalkan turn ·
 `PgUp`/`PgDn`/mouse scroll · `Tab` lengkapi `/command` · `Ctrl+D` keluar · approval `y` / `a` (selalu) / `n`.
 
-**GUI (Tauri)** — prasyarat Linux:
-`sudo apt install pkg-config libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev librsvg2-dev`.
-Pratinjau tanpa Tauri/Rust: buka `gui/preview/index.html` di browser (backend palsu).
+**GUI (FLTK)** — prasyarat build Linux (X11/XWayland, cmake, C++):
+`sudo apt install cmake g++ make pkg-config libx11-dev libxft-dev libxinerama-dev libxcursor-dev libxfixes-dev libxext-dev libxrender-dev libfontconfig1-dev libfreetype-dev libpng-dev zlib1g-dev libpango1.0-dev libcairo2-dev libglib2.0-dev`.
+Lalu `cd gui && cargo run --release -- [PATH] [--mode safe|trusted|yolo]`, atau build paket dengan
+`scripts/build-gui.sh` (`dist/cavesson-gui-<versi>-<host>.tar.gz`) / `scripts/build-deb.sh` (`.deb`).
 
 Saat keluar, ketiganya mencetak ringkasan sesi beserta perintah untuk melanjutkannya.
 
@@ -353,4 +369,4 @@ Saat keluar, ketiganya mencetak ringkasan sesi beserta perintah untuk melanjutka
 - **Kompresi payload trace & benchmark TTFT** adalah v1.1.
 - Windows: `run_command` memakai PowerShell dan kill via `Child::kill` (Job Objects belum diimplementasikan);
   disarankan WSL2 Ubuntu.
-- Antarmuka: CLI (`chat`, `run`, ...), TUI layar penuh (`cavesson tui`) dan GUI desktop Tauri (`gui/`). Tidak ada UI Web/remote.
+- Antarmuka: CLI (`chat`, `run`, ...), TUI layar penuh (`cavesson tui`) dan GUI desktop FLTK (`gui/`). Tidak ada UI Web/remote.

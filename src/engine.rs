@@ -1,5 +1,5 @@
 //! UI-agnostic chat engine shared by the full-screen TUI (`cavesson tui`) and
-//! the desktop GUI (`gui/`, Tauri).
+//! the desktop GUI (`gui/`, FLTK).
 //!
 //! The engine owns the [`Agent`] and one chat session. Front-ends only:
 //!

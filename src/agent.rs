@@ -270,16 +270,20 @@ pub struct Ui {
     pub color: bool,
     /// When set, nothing is printed: every message becomes a [`UiEvent`].
     pub sink: Option<EventSink>,
+    /// Line-buffered markdown renderer for streamed assistant text.
+    md: Arc<std::sync::Mutex<crate::md::MdStream>>,
 }
 
 impl Ui {
     pub fn terminal(json: bool) -> Self {
         use std::io::IsTerminal;
+        let color = std::io::stdout().is_terminal() && std::env::var_os("NO_COLOR").is_none();
         Self {
             json,
             silent: false,
-            color: std::io::stdout().is_terminal() && std::env::var_os("NO_COLOR").is_none(),
+            color,
             sink: None,
+            md: Arc::new(std::sync::Mutex::new(crate::md::MdStream::new(color))),
         }
     }
     pub fn silent() -> Self {
@@ -288,6 +292,7 @@ impl Ui {
             silent: true,
             color: false,
             sink: None,
+            md: Arc::new(std::sync::Mutex::new(crate::md::MdStream::new(false))),
         }
     }
     /// A UI that forwards structured events instead of printing (TUI / GUI).
@@ -297,6 +302,7 @@ impl Ui {
             silent: false,
             color: false,
             sink: Some(sink),
+            md: Arc::new(std::sync::Mutex::new(crate::md::MdStream::new(false))),
         }
     }
 
@@ -363,8 +369,16 @@ impl Ui {
             println!("{}", json!({"event": "assistant.delta", "text": s}));
         } else {
             use std::io::Write;
-            print!("{}", s);
-            let _ = std::io::stdout().flush();
+            let out = if self.color {
+                let mut md = self.md.lock().unwrap_or_else(|e| e.into_inner());
+                md.push(s)
+            } else {
+                s.to_string()
+            };
+            if !out.is_empty() {
+                print!("{}", out);
+                let _ = std::io::stdout().flush();
+            }
         }
     }
     pub fn end_text(&self) {
@@ -374,7 +388,22 @@ impl Ui {
         if self.sink.is_some() {
             self.emit(UiEvent::EndText);
         } else if !self.json {
-            println!();
+            use std::io::Write;
+            let out = if self.color {
+                let mut md = self.md.lock().unwrap_or_else(|e| e.into_inner());
+                md.finish()
+            } else {
+                String::new()
+            };
+            if out.is_empty() {
+                println!();
+            } else {
+                print!("{}", out);
+                if !out.ends_with('\n') {
+                    println!();
+                }
+            }
+            let _ = std::io::stdout().flush();
         }
     }
     pub fn line(&self, msg: &str) {

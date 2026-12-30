@@ -1,12 +1,17 @@
 #!/usr/bin/env bash
-# Build the desktop GUI (`gui/`, Tauri) and package it as
+# Build the desktop GUI (`gui/`, FLTK) and package it as
 # dist/cavesson-gui-<version>-<host-triple>.tar.gz
 #
-# Unlike `cavesson`/`cavesson-tui` (static musl), the GUI links GTK/WebKitGTK
-# dynamically, so it is built for the host (glibc) and needs these at runtime:
-#   libwebkit2gtk-4.1  libgtk-3  libsoup-3.0     (Debian/Ubuntu names)
+# Unlike `cavesson`/`cavesson-tui` (static musl), the GUI is a native X11
+# application, so it is built for the host (glibc) and links X11/Pango/Cairo
+# dynamically. Runtime packages (Debian/Ubuntu names):
+#   libx11-6 libxinerama1 libxcursor1 libxfixes3
+#   libpango-1.0-0 libpangocairo-1.0-0 libcairo2
 # Build prerequisites:
-#   sudo apt install pkg-config libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev librsvg2-dev
+#   sudo apt install cmake g++ make pkg-config \
+#     libx11-dev libxft-dev libxinerama-dev libxcursor-dev libxfixes-dev \
+#     libxext-dev libxrender-dev libfontconfig1-dev libfreetype-dev \
+#     libpng-dev zlib1g-dev libpango1.0-dev libcairo2-dev libglib2.0-dev
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -21,8 +26,21 @@ log() { printf '==> %s\n' "$*"; }
 die() { printf 'error: %s\n' "$*" >&2; exit 1; }
 
 [ -n "$VERSION" ] || die "cannot read version from gui/Cargo.toml"
+
+# cmake is required to build bundled FLTK; fall back to a local bootstrap.
+if ! command -v cmake >/dev/null 2>&1; then
+  for d in "${XDG_CACHE_HOME:-$HOME/.cache}"/tools/cmake-*/bin; do
+    if [ -x "$d/cmake" ]; then
+      export PATH="$d:$PATH"
+      break
+    fi
+  done
+fi
+command -v cmake >/dev/null 2>&1 || die "cmake not found (see prerequisites in this script)"
+command -v c++ >/dev/null 2>&1 || die "C++ compiler not found (see prerequisites in this script)"
 command -v pkg-config >/dev/null 2>&1 || die "pkg-config not found (see prerequisites in this script)"
-pkg-config --exists webkit2gtk-4.1 || die "webkit2gtk-4.1 dev files not found (see prerequisites in this script)"
+pkg-config --exists x11 xinerama xcursor xfixes pango cairo fontconfig freetype2 || \
+  die "X11/Pango/Cairo dev files not found (see prerequisites in this script)"
 
 log "building cavesson-gui $VERSION (release)"
 cargo build --release --manifest-path gui/Cargo.toml
@@ -40,8 +58,10 @@ cat > "$STAGE/${NAME}/README.txt" <<TXT
 cavesson-gui ${VERSION}
 
 Run:      ./cavesson-gui [PATH] [--mode safe|trusted|yolo] [--session ID] [--continue]
-Needs:    libwebkit2gtk-4.1, libgtk-3, libsoup-3.0
-          (sudo apt install libwebkit2gtk-4.1-0 libgtk-3-0 libsoup-3.0-0)
+Needs:    libx11-6, libxinerama1, libxcursor1, libxfixes3,
+          libpango-1.0-0, libpangocairo-1.0-0, libcairo2
+          (sudo apt install libx11-6 libxinerama1 libxcursor1 libxfixes3 libpango-1.0-0 libpangocairo-1.0-0 libcairo2)
+Display:  X11 (native Xorg or XWayland). On Wayland sessions run with XWayland enabled.
 Sessions are shared with 'cavesson chat' and 'cavesson-tui' (same .agent/state.db).
 TXT
 tar -C "$STAGE" -czf "dist/${NAME}.tar.gz" "$NAME"

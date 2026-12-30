@@ -7,6 +7,7 @@ pub mod engine;
 pub mod error;
 pub mod llm;
 pub mod mcp;
+pub mod md;
 pub mod memory;
 pub mod observe;
 pub mod patch;

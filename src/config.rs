@@ -34,6 +34,16 @@ impl std::str::FromStr for ProviderKind {
     }
 }
 
+impl ProviderKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ProviderKind::Openai => "openai",
+            ProviderKind::Anthropic => "anthropic",
+            ProviderKind::Mock => "mock",
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ProviderConfig {
     pub kind: ProviderKind,
@@ -68,7 +78,7 @@ impl Default for ProviderConfig {
             kind: ProviderKind::Openai,
             base_url: "https://api.openai.com/v1".into(),
             model: "gpt-4o-mini".into(),
-            api_key_env: "AGENT_API_KEY".into(),
+            api_key_env: "OPENAI_API_KEY".into(),
             max_output_tokens: None,
             context_window: None,
             price_input_per_1k: 0.00015,
@@ -701,10 +711,224 @@ pub fn validate(c: &Config) -> Result<()> {
 }
 
 /// Resolve the API key for a provider from its configured environment variable.
+///
+/// `cavesson config` can save the key to a 0600 env file (`~/.config/cavesson/env`)
+/// which is loaded into the process environment at startup; a key already
+/// present in the real environment always wins.
 pub fn resolve_api_key(provider: &ProviderConfig) -> Option<String> {
     std::env::var(&provider.api_key_env)
         .ok()
         .filter(|v| !v.trim().is_empty())
+}
+
+/// Built-in provider presets: each provider has its own API-key environment
+/// variable (which overrides a key stored in the env file).
+pub struct ProviderPreset {
+    pub name: &'static str,
+    pub kind: ProviderKind,
+    pub base_url: &'static str,
+    pub model: &'static str,
+    pub api_key_env: &'static str,
+}
+
+pub const PROVIDER_PRESETS: &[ProviderPreset] = &[
+    ProviderPreset {
+        name: "openai",
+        kind: ProviderKind::Openai,
+        base_url: "https://api.openai.com/v1",
+        model: "gpt-4o-mini",
+        api_key_env: "OPENAI_API_KEY",
+    },
+    ProviderPreset {
+        name: "anthropic",
+        kind: ProviderKind::Anthropic,
+        base_url: "https://api.anthropic.com",
+        model: "claude-3-5-haiku-latest",
+        api_key_env: "ANTHROPIC_API_KEY",
+    },
+    ProviderPreset {
+        name: "deepseek",
+        kind: ProviderKind::Openai,
+        base_url: "https://api.deepseek.com/v1",
+        model: "deepseek-flash",
+        api_key_env: "DEEPSEEK_API_KEY",
+    },
+    ProviderPreset {
+        name: "openrouter",
+        kind: ProviderKind::Openai,
+        base_url: "https://openrouter.ai/api/v1",
+        model: "openai/gpt-4o-mini",
+        api_key_env: "OPENROUTER_API_KEY",
+    },
+    ProviderPreset {
+        name: "groq",
+        kind: ProviderKind::Openai,
+        base_url: "https://api.groq.com/openai/v1",
+        model: "llama-3.3-70b-versatile",
+        api_key_env: "GROQ_API_KEY",
+    },
+    ProviderPreset {
+        name: "gemini",
+        kind: ProviderKind::Openai,
+        base_url: "https://generativelanguage.googleapis.com/v1beta/openai/",
+        model: "gemini-2.0-flash",
+        api_key_env: "GOOGLE_API_KEY",
+    },
+    ProviderPreset {
+        name: "mock",
+        kind: ProviderKind::Mock,
+        base_url: "mock://local",
+        model: "mock-1",
+        api_key_env: "AGENT_API_KEY",
+    },
+];
+
+/// Look up a provider preset by name (case-insensitive).
+pub fn provider_preset(name: &str) -> Option<&'static ProviderPreset> {
+    let n = name.trim().to_ascii_lowercase();
+    PROVIDER_PRESETS
+        .iter()
+        .find(|p| p.name == n || (n == "openai-compat" && p.name == "openai"))
+}
+
+/// Environment variable dedicated to the chosen provider kind.
+///
+/// The env var is aligned with the provider the user picked, not with the
+/// `base_url` host: e.g. `kind = "openai"` always uses `OPENAI_API_KEY`, even
+/// for an OpenAI-compatible endpoint such as DeepSeek. To use a provider-specific
+/// variable, pick its preset (`deepseek`, `openrouter`, `groq`, `gemini`) in the
+/// config wizard.
+pub fn api_key_env_for_provider(kind: ProviderKind) -> &'static str {
+    match kind {
+        ProviderKind::Openai => "OPENAI_API_KEY",
+        ProviderKind::Anthropic => "ANTHROPIC_API_KEY",
+        ProviderKind::Mock => "AGENT_API_KEY",
+    }
+}
+
+/// Default provider hints `(base_url, model, api_key_env)` for a kind.
+pub fn provider_hints(kind: ProviderKind) -> (&'static str, &'static str, &'static str) {
+    let preset = PROVIDER_PRESETS
+        .iter()
+        .find(|p| p.kind == kind && p.name != "mock")
+        .or_else(|| PROVIDER_PRESETS.iter().find(|p| p.kind == kind));
+    match preset {
+        Some(p) => (p.base_url, p.model, p.api_key_env),
+        None => ("https://api.openai.com/v1", "gpt-4o-mini", "OPENAI_API_KEY"),
+    }
+}
+
+/// Canonical env file written by the config wizard (chmod 0600).
+pub fn env_file_path() -> PathBuf {
+    let base = std::env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            dirs::home_dir()
+                .unwrap_or_else(|| PathBuf::from("."))
+                .join(".config")
+        });
+    base.join("cavesson").join("env")
+}
+
+/// Legacy env file path still sourced by older setups.
+fn legacy_env_file_path() -> PathBuf {
+    let base = std::env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            dirs::home_dir()
+                .unwrap_or_else(|| PathBuf::from("."))
+                .join(".config")
+        });
+    base.join("agent").join("env")
+}
+
+/// Parse one `KEY=value` / `export KEY='value'` line from an env file.
+fn parse_env_line(line: &str) -> Option<(String, String)> {
+    let t = line.trim();
+    if t.is_empty() || t.starts_with('#') {
+        return None;
+    }
+    let t = t.strip_prefix("export ").unwrap_or(t).trim();
+    let (k, v) = t.split_once('=')?;
+    let key = k.trim();
+    if key.is_empty()
+        || !key
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_')
+    {
+        return None;
+    }
+    let mut val = v.trim().to_string();
+    if val.len() >= 2
+        && ((val.starts_with('\'') && val.ends_with('\''))
+            || (val.starts_with('"') && val.ends_with('"')))
+    {
+        val = val[1..val.len() - 1].to_string();
+    }
+    Some((key.to_string(), val))
+}
+
+/// Read a single variable from the env files (does not touch the process env).
+pub fn env_file_var(name: &str) -> Option<String> {
+    for path in [env_file_path(), legacy_env_file_path()] {
+        if let Ok(text) = std::fs::read_to_string(&path) {
+            for line in text.lines() {
+                if let Some((k, v)) = parse_env_line(line) {
+                    if k == name && !v.trim().is_empty() {
+                        return Some(v);
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
+/// Load saved provider keys from the env files into the process environment.
+/// Existing environment variables take precedence. Called once at startup.
+pub fn load_env_files() {
+    for path in [legacy_env_file_path(), env_file_path()] {
+        let Ok(text) = std::fs::read_to_string(&path) else {
+            continue;
+        };
+        for line in text.lines() {
+            if let Some((k, v)) = parse_env_line(line) {
+                if !v.trim().is_empty() && std::env::var_os(&k).is_none() {
+                    std::env::set_var(k, v);
+                }
+            }
+        }
+    }
+}
+
+/// Save (or replace) `export NAME='value'` in the canonical env file, chmod 0600.
+pub fn write_env_file_var(name: &str, value: &str) -> Result<PathBuf> {
+    let path = env_file_path();
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(parent, std::fs::Permissions::from_mode(0o700));
+        }
+    }
+    let existing = std::fs::read_to_string(&path).unwrap_or_default();
+    let mut lines: Vec<String> = existing
+        .lines()
+        .filter(|l| parse_env_line(l).map(|(k, _)| k != name).unwrap_or(true))
+        .map(str::to_string)
+        .collect();
+    let escaped = value.replace('\'', "'\\''");
+    lines.push(format!("export {}='{}'", name, escaped));
+    let mut content = lines.join("\n");
+    content.push('\n');
+    std::fs::write(&path, content)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))?;
+    }
+    Ok(path)
 }
 
 /// Default config file contents written by `cavesson config init`.
@@ -720,7 +944,7 @@ max_turns = 1000         # safety budget per run (exit 4 when exhausted)
 kind = "openai"          # openai | anthropic | mock
 base_url = "https://api.openai.com/v1"
 model = "gpt-4o-mini"
-api_key_env = "AGENT_API_KEY"
+api_key_env = "OPENAI_API_KEY"
 # Context window of the model in tokens (used to auto-derive [context].max_tokens).
 # context_window = 128000
 price_input_per_1k = 0.00015
@@ -842,6 +1066,37 @@ fn git_remote_url(repo_root: &Path) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn provider_env_var_matches_provider() {
+        use ProviderKind::*;
+        assert_eq!(
+            api_key_env_for_provider(Anthropic),
+            "ANTHROPIC_API_KEY"
+        );
+        // Chosen kind wins over the base_url host (OpenAI-compatible DeepSeek).
+        assert_eq!(
+            api_key_env_for_provider(Openai),
+            "OPENAI_API_KEY"
+        );
+        assert_eq!(api_key_env_for_provider(Mock), "AGENT_API_KEY");
+        assert_eq!(
+            provider_preset("deepseek").unwrap().api_key_env,
+            "DEEPSEEK_API_KEY"
+        );
+        assert_eq!(
+            provider_preset("gemini").unwrap().api_key_env,
+            "GOOGLE_API_KEY"
+        );
+        assert_eq!(
+            provider_preset("openrouter").unwrap().api_key_env,
+            "OPENROUTER_API_KEY"
+        );
+        assert_eq!(
+            provider_preset("groq").unwrap().api_key_env,
+            "GROQ_API_KEY"
+        );
+    }
 
     #[test]
     fn merge_prefers_overlay() {

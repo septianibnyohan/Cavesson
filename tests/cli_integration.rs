@@ -973,6 +973,152 @@ fn config_init_validate_show_and_precedence() {
 }
 
 #[test]
+fn config_wizard_edits_provider_and_stores_api_key_in_env_file() {
+    let repo = Repo::new();
+    let mut child = agent_cmd(&repo, &["config"], None)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    {
+        use std::io::Write;
+        let mut stdin = child.stdin.take().unwrap();
+        stdin
+            .write_all(b"openai\nhttps://api.deepseek.com/v1\ndeepseek-flash\nsk-test-1234567890\n")
+            .unwrap();
+    }
+    let out = child.wait_with_output().unwrap();
+    assert_eq!(
+        code(&out),
+        0,
+        "stdout:\n{}\nstderr:\n{}",
+        stdout(&out),
+        stderr(&out)
+    );
+    assert!(stdout(&out).contains("wrote"), "{}", stdout(&out));
+
+    // Repo config exists, so the wizard edits it in place and preserves other keys.
+    let cfg = repo.read(".agent/config.toml");
+    let v: toml::Value = toml::from_str(&cfg).unwrap();
+    assert_eq!(v["mode"].as_str(), Some("safe"));
+    assert_eq!(v["max_turns"].as_integer(), Some(8));
+    let provider = v["provider"].as_table().unwrap();
+    assert_eq!(provider["kind"].as_str(), Some("openai"));
+    assert_eq!(
+        provider["base_url"].as_str(),
+        Some("https://api.deepseek.com/v1")
+    );
+    assert_eq!(provider["model"].as_str(), Some("deepseek-flash"));
+    // Chosen kind is openai, so the key aligns to OPENAI_API_KEY even though
+    // base_url points at an OpenAI-compatible DeepSeek endpoint.
+    assert_eq!(provider["api_key_env"].as_str(), Some("OPENAI_API_KEY"));
+    assert!(provider.get("api_key").is_none(), "key must not be in config");
+    assert!(!cfg.contains("sk-test-1234567890"));
+
+    // Key saved to the 0600 env file, not the config.
+    let env_file = repo.home().join(".config/cavesson/env");
+    let env_text = fs::read_to_string(&env_file).unwrap();
+    assert!(
+        env_text.contains("export OPENAI_API_KEY='sk-test-1234567890'"),
+        "{}",
+        env_text
+    );
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = fs::metadata(&env_file).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600, "env file must be chmod 600");
+    }
+
+    // show still redacts / never exposes the key.
+    let out = run(&repo, &["config", "show"], None);
+    assert_eq!(code(&out), 0, "{}", stderr(&out));
+    assert!(!stdout(&out).contains("sk-test-1234567890"));
+}
+
+#[test]
+fn config_wizard_without_repo_config_writes_global_and_blank_key_is_ok() {
+    let repo = Repo::new();
+    fs::remove_file(repo.path().join(".agent/config.toml")).unwrap();
+    let mut child = agent_cmd(&repo, &["config"], None)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    {
+        use std::io::Write;
+        let mut stdin = child.stdin.take().unwrap();
+        stdin.write_all(b"\n\n\n\n").unwrap();
+    }
+    let out = child.wait_with_output().unwrap();
+    assert_eq!(
+        code(&out),
+        0,
+        "stdout:\n{}\nstderr:\n{}",
+        stdout(&out),
+        stderr(&out)
+    );
+    let global = repo.home().join(".cavesson/config.toml");
+    assert!(global.exists(), "global config should be written");
+    let text = fs::read_to_string(&global).unwrap();
+    let v: toml::Value = toml::from_str(&text).unwrap();
+    assert_eq!(v["provider"]["kind"].as_str(), Some("openai"));
+    assert_eq!(v["provider"]["api_key_env"].as_str(), Some("OPENAI_API_KEY"));
+    assert!(!text.contains("sk-"));
+    assert!(!repo.home().join(".config/cavesson/env").exists());
+}
+
+#[test]
+fn config_wizard_preset_uses_providers_own_env_var() {
+    let repo = Repo::new();
+    let mut child = agent_cmd(&repo, &["config"], None)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    {
+        use std::io::Write;
+        let mut stdin = child.stdin.take().unwrap();
+        stdin
+            .write_all(b"openrouter\n\n\nsk-or-test-1234567890\n")
+            .unwrap();
+    }
+    let out = child.wait_with_output().unwrap();
+    assert_eq!(
+        code(&out),
+        0,
+        "stdout:\n{}\nstderr:\n{}",
+        stdout(&out),
+        stderr(&out)
+    );
+    let cfg = repo.read(".agent/config.toml");
+    let v: toml::Value = toml::from_str(&cfg).unwrap();
+    let provider = v["provider"].as_table().unwrap();
+    // OpenRouter is OpenAI-compatible, so kind is openai with its own preset.
+    assert_eq!(provider["kind"].as_str(), Some("openai"));
+    assert_eq!(
+        provider["base_url"].as_str(),
+        Some("https://openrouter.ai/api/v1")
+    );
+    assert_eq!(provider["model"].as_str(), Some("openai/gpt-4o-mini"));
+    assert_eq!(
+        provider["api_key_env"].as_str(),
+        Some("OPENROUTER_API_KEY")
+    );
+    let env_file = repo.home().join(".config/cavesson/env");
+    let env_text = fs::read_to_string(&env_file).unwrap();
+    assert!(
+        env_text.contains("export OPENROUTER_API_KEY='sk-or-test-1234567890'"),
+        "{}",
+        env_text
+    );
+    assert!(!cfg.contains("sk-or-test-1234567890"));
+}
+
+#[test]
 fn config_file_with_api_key_is_rejected_and_cli_overrides_win() {
     let repo = Repo::new();
     repo.write(

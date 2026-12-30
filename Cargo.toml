@@ -34,6 +34,7 @@ ignore = "0.4"
 dirs = "7"
 libc = "0.2"
 rustyline = "19"
+unicode-width = "0.2"
 
 [dev-dependencies]
 tempfile = "3"
