@@ -82,6 +82,50 @@ Untuk arsitektur lain (mis. ARM64) siapkan cross musl-gcc (mis. `gcc-aarch64-lin
 atau zig) lalu `TARGET=aarch64-unknown-linux-musl MUSL_CC=<compiler> scripts/build-release.sh`
 (perlu `llvm-strip` untuk strip).
 
+### Rilis lintas platform (Ubuntu, Pop!_OS, Fedora, macOS, Windows)
+
+| Platform | Dibangun di | Artefak |
+| --- | --- | --- |
+| Ubuntu / Pop!_OS / Debian | `ubuntu-22.04`, `ubuntu-24.04-arm` | `cavesson-<versi>-<target>.tar.gz` (musl statis), `cavesson_<versi>_<arch>.deb` |
+| Fedora / RHEL | sama (pure-Rust, paket rpmbuild lintas distro) | `cavesson-<versi>-1.<arch>.rpm` |
+| macOS (Intel & Apple Silicon) | `macos-13`, `macos-14` | `cavesson-<versi>-macos-<arch>.tar.gz` berisi `Cavesson.app` + CLI + TUI |
+| Windows | `windows-2022` | `cavesson-<versi>-windows-x86_64.zip` berisi ketiga `.exe` |
+
+Skrip rilis:
+
+```bash
+scripts/sync-version.sh 1.5.0            # samakan versi di 3 Cargo.toml + 3 Cargo.lock
+scripts/sync-version.sh --check          # gerbang CI: gagal bila versi tidak sama
+scripts/build-release.sh                 # CLI + TUI statis (musl)  -> .tar.gz
+scripts/build-gui.sh                     # GUI FLTK (X11)          -> .tar.gz
+scripts/build-deb.sh                     # .deb (Ubuntu/Pop!_OS/Debian)
+scripts/build-rpm.sh                     # .rpm (Fedora/RHEL; butuh rpmbuild)
+scripts/bundle-macos.sh                  # Cavesson.app + CLI + TUI (jalankan di macOS)
+scripts/package-windows.ps1              # zip ketiga .exe (PowerShell)
+```
+
+Otomasi: `.github/workflows/release.yml` jalan saat tag `v*` di-push (atau manual via
+`workflow_dispatch`), membangun artefak di atas lalu menerbitkan GitHub Release beserta
+`SHA256SUMS`. Job `test` menjalankan `cargo test` di Linux, macOS dan Windows; job
+`publish` memeriksa dulu tag == versi di `Cargo.toml` (`scripts/sync-version.sh --check`).
+
+Catatan per platform:
+
+- **GUI (FLTK)** — `gui/Cargo.toml` punya feature `bundled` (`--features bundled`) yang
+  memakai library FLTK siap-pakai (Linux/macOS/Windows) sehingga tidak perlu cmake +
+  paket dev X11. Dipakai CI untuk macOS dan Windows. Di Linux tetap butuh paket dev X11
+  saat link (lihat prasyarat di `scripts/build-gui.sh`), tetapi hasil binernya hanya
+  butuh `libx11-6 libglib2.0-0 libxinerama1 libxcursor1 libxfixes3 libpango-1.0-0
+  libpangocairo-1.0-0 libcairo2` saat runtime.
+- **macOS** — build tanpa `MACOS_SIGN_IDENTITY` masih unsigned: pengguna harus
+  right-click > Open atau `xattr -dr com.apple.quarantine Cavesson.app`. Isi secret
+  `MACOS_SIGN_IDENTITY` + `APPLE_ID`/`APPLE_TEAM_ID`/`APPLE_APP_PASSWORD` (plus langkah
+  impor sertifikat ke keychain di workflow) untuk codesign + notarization.
+- **Windows** — `cavesson-gui.exe` di-link sebagai GUI subsystem pada build release
+  (tanpa jendela console). Batasan yang sama seperti di daftar Non-Goals: `run_command`
+  lewat PowerShell dan pembatalan hanya `Child::kill` (Job Objects belum ada).
+- **Pop!_OS** — tidak ada paket khusus; `.deb` Ubuntu dipakai langsung.
+
 ---
 
 ## Perintah CLI (PRD §3.1)

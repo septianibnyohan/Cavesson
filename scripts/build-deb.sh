@@ -21,7 +21,12 @@ NO_BUILD=0
 
 VERSION="$(sed -n 's/^version[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' Cargo.toml | head -n1)"
 HOST="$(rustc -vV | sed -n 's/^host: //p')"
-TARGET="${TARGET:-x86_64-unknown-linux-musl}"
+# Default to the static musl build of the host architecture.
+case "${HOST%%-*}" in
+  aarch64) DEFAULT_TARGET="aarch64-unknown-linux-musl" ;;
+  *) DEFAULT_TARGET="x86_64-unknown-linux-musl" ;;
+esac
+TARGET="${TARGET:-$DEFAULT_TARGET}"
 BIN="target/${TARGET}/release/cavesson"
 TUI_BIN="tui/target/${TARGET}/release/cavesson-tui"
 GUI_BIN="gui/target/release/cavesson-gui"
@@ -135,7 +140,7 @@ Section: devel
 Priority: optional
 Architecture: ${DEB_ARCH}
 Installed-Size: ${SIZE_KB}
-Depends: libx11-6, libxinerama1, libxcursor1, libxfixes3, libpango-1.0-0, libpangocairo-1.0-0, libcairo2
+Depends: libx11-6, libglib2.0-0, libxinerama1, libxcursor1, libxfixes3, libpango-1.0-0, libpangocairo-1.0-0, libcairo2
 Maintainer: Cavesson contributors <noreply@cavesson.dev>
 Description: deterministic, crash-recoverable AI coding agent harness
  Cavesson is a secure, crash-recoverable AI coding agent harness.

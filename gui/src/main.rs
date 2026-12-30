@@ -6,6 +6,11 @@
 //! cavesson-gui [PATH] [--session ID] [--continue] [--mode safe|trusted|yolo]
 //!              [--provider P] [--model M] [--base-url U] [--max-turns N] [--approve-pending]
 //! ```
+//!
+//! Windows release builds are linked as a GUI-subsystem binary so double-clicking
+//! `cavesson-gui.exe` does not open a console window; fatal launch errors are shown
+//! in a dialog (`show_fatal`). Debug builds keep the console for `eprintln!`.
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod chat;
 mod markdown;

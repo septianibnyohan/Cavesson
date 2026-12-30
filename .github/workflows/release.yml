@@ -1,0 +1,190 @@
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  # Portability gate: Linux blocks the run, macOS/Windows failures are reported
+  # without stopping a release from being published.
+  test:
+    name: test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    continue-on-error: ${{ matrix.os != 'ubuntu-22.04' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, macos-14, windows-2022]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Install GUI build prerequisites (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends cmake pkg-config \
+            libx11-dev libxft-dev libxinerama-dev libxcursor-dev libxfixes-dev \
+            libxext-dev libxrender-dev libfontconfig1-dev libfreetype-dev \
+            libpng-dev zlib1g-dev libpango1.0-dev libcairo2-dev libglib2.0-dev
+      - name: cargo test (engine + CLI)
+        run: cargo test --locked
+      - name: cargo test (TUI)
+        run: cargo test --locked --manifest-path tui/Cargo.toml
+      - name: cargo test (GUI)
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = "Linux" ]; then
+            cargo test --locked --manifest-path gui/Cargo.toml
+          else
+            cargo test --locked --manifest-path gui/Cargo.toml --features bundled
+          fi
+
+  version:
+    name: version consistency
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Versions in Cargo.toml / Cargo.lock agree
+        run: scripts/sync-version.sh --check
+
+  linux:
+    name: linux (${{ matrix.target }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-22.04
+            target: x86_64-unknown-linux-musl
+          - os: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-musl
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+      - name: Install build prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            musl-tools cmake rpm pkg-config \
+            libx11-dev libxft-dev libxinerama-dev libxcursor-dev libxfixes-dev \
+            libxext-dev libxrender-dev libfontconfig1-dev libfreetype-dev \
+            libpng-dev zlib1g-dev libpango1.0-dev libcairo2-dev libglib2.0-dev
+      - name: Build CLI + TUI (static musl tarball)
+        run: TARGET=${{ matrix.target }} scripts/build-release.sh
+      - name: Build + package GUI tarball
+        run: scripts/build-gui.sh
+      - name: Package .deb (Ubuntu / Pop!_OS / Debian)
+        run: TARGET=${{ matrix.target }} scripts/build-deb.sh --no-build
+      - name: Package .rpm (Fedora / RHEL)
+        run: TARGET=${{ matrix.target }} scripts/build-rpm.sh --no-build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-${{ matrix.target }}
+          path: |
+            dist/*.tar.gz
+            dist/*.deb
+            dist/*.rpm
+            dist/SHA256SUMS
+          if-no-files-found: error
+
+  macos:
+    name: macos (${{ matrix.label }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-13
+            label: x86_64
+          - os: macos-14
+            label: aarch64
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      # Signing needs the Developer ID certificate and its private key imported into
+      # a temporary keychain first (`security create-keychain` + `security import`).
+      # Until that step exists the build stays unsigned and Gatekeeper asks the user
+      # for right-click > Open (see the README bundled in the tarball).
+      - name: Build + bundle Cavesson.app
+        run: scripts/bundle-macos.sh
+        env:
+          MACOS_SIGN_IDENTITY: ${{ secrets.MACOS_SIGN_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-${{ matrix.label }}
+          path: |
+            dist/*.tar.gz
+            dist/SHA256SUMS
+          if-no-files-found: error
+
+  windows:
+    name: windows (x86_64-pc-windows-msvc)
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+      - uses: Swatinem/rust-cache@v2
+      - name: Build + package
+        shell: pwsh
+        run: ./scripts/package-windows.ps1 -Target x86_64-pc-windows-msvc
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-x86_64
+          path: |
+            dist/*.zip
+            dist/SHA256SUMS
+          if-no-files-found: error
+
+  publish:
+    name: publish GitHub release
+    needs: [linux, macos, windows]
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: Verify the tag matches the crate version
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          scripts/sync-version.sh --check
+          v="$(sed -n 's/^version[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' Cargo.toml | head -n1)"
+          [ "${GITHUB_REF_NAME}" = "v${v}" ] || { echo "tag ${GITHUB_REF_NAME} != v${v}" >&2; exit 1; }
+      - name: Collect artifacts + checksums
+        run: |
+          mkdir -p release
+          find artifacts -type f \( -name '*.tar.gz' -o -name '*.deb' -o -name '*.rpm' -o -name '*.zip' \) \
+            -exec cp {} release/ \;
+          cd release && sha256sum * > SHA256SUMS && cat SHA256SUMS
+      - name: Pick release notes
+        run: |
+          v="${GITHUB_REF_NAME#v}"
+          notes="dist/RELEASE_NOTES-${v}.md"
+          if [ ! -f "$notes" ]; then
+            mkdir -p notes
+            notes="notes/empty.md"
+            : > "$notes"
+          fi
+          echo "NOTES=${notes}" >> "$GITHUB_ENV"
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: release/*
+          body_path: ${{ env.NOTES }}
+          name: Cavesson ${{ github.ref_name }}

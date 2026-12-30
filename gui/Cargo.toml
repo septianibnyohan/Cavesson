@@ -9,6 +9,13 @@ license = "MIT"
 # building without X11/FLTK, so the GUI is built on its own.
 [workspace]
 
+[features]
+# `bundled` links FLTK's prebuilt libraries (published for Linux, macOS and Windows)
+# instead of building FLTK from source. Used by CI, and by anyone who does not want
+# to install cmake + the X11/Pango/Cairo development packages.
+default = []
+bundled = ["fltk/fltk-bundled"]
+
 [dependencies]
 cavesson = { path = "..", default-features = false }
 fltk = "1.5"
