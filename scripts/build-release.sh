@@ -174,7 +174,8 @@ mkdir -p "$STAGE/${NAME}/docs" "$STAGE/${NAME}/assets"
 cp "$BIN" "$STAGE/${NAME}/cavesson"
 cp "$TUI_BIN" "$STAGE/${NAME}/cavesson-tui"
 cp README.md "$STAGE/${NAME}/README.md"
-cp docs/product.md docs/plan-interactive-loop.md docs/rust_ai_agent_harness_cli_v1_2_web_mockup.html "$STAGE/${NAME}/docs/"
+# Ship every current design document (docs/product.md & friends were replaced
+# by PRD/FSD/SDD/TRD + PRD-2.0/ui-ux in the 1.6.1 line).
 cp assets/* "$STAGE/${NAME}/assets/"
 for notes in "RELEASE_NOTES-${VERSION}.md" "dist/RELEASE_NOTES-${VERSION}.md"; do
   if [ -f "$notes" ]; then cp "$notes" "$STAGE/${NAME}/"; break; fi

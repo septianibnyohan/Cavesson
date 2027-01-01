@@ -1,7 +1,7 @@
 # cavesson
 
-**Cavesson** — implementasi **Rust AI Agent Harness (CLI)** sesuai `docs/product.md` (PRD v1.1) dan mockup visual
-`docs/rust_ai_agent_harness_cli_v1_2_web_mockup.html`.
+**Cavesson** — implementasi **Rust AI Agent Harness (CLI)** sesuai `docs/PRD.md`
+(kontrak v1.x); arah v2.0 ada di `docs/PRD-2.0.md` dan spec UI/UX di `docs/ui-ux.md`.
 
 Harness ini adalah lapisan orkestrasi CLI untuk *code editing* di repositori lokal:
 cloud LLM API (OpenAI-compatible & Anthropic-compatible), built-in tools + MCP stdio,

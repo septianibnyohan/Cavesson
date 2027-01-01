@@ -59,7 +59,7 @@ pkg-config --exists x11 xinerama xcursor xfixes pango cairo fontconfig freetype2
   die "X11/Pango/Cairo dev files not found (see prerequisites in this script)"
 
 log "building cavesson-gui $VERSION (release)"
-cargo build --release --manifest-path gui/Cargo.toml
+cargo build --release --locked --manifest-path gui/Cargo.toml
 [ -x "$BIN" ] || die "binary not found: $BIN"
 strip "$BIN"
 file "$BIN" || true
