@@ -5,6 +5,7 @@ use crate::llm::{ChatMessage, Role};
 use crate::util::random_id;
 use serde_json::json;
 use super::*;
+use crate::agent::status::StatusState;
 
 impl Agent {
     // ------------------------------------------------------------------ run entry
@@ -77,6 +78,14 @@ impl Agent {
         // Initial checkpoint so the session is always resumable.
         self.checkpoint(&mut sm, &sctx, State::Idle)?;
 
+        // OSC 7501: the run is in flight.
+        self.status.report(
+            StatusState::Working,
+            None,
+            crate::agent::status::APP_NAME,
+            Some(&opts.prompt),
+            None,
+        );
         self.drive(&mut sm, &mut sctx, max_turns).await
     }
 
@@ -208,6 +217,14 @@ impl Agent {
             _ => State::Checkpointing,
         };
         let mut sm = StateMachine::from_state(state);
+        // OSC 7501: the resumed run is in flight.
+        self.status.report(
+            StatusState::Working,
+            None,
+            crate::agent::status::APP_NAME,
+            Some(&sctx.current_prompt),
+            None,
+        );
         self.drive(&mut sm, &mut sctx, max_turns).await
     }
 }

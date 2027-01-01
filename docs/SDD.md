@@ -2,6 +2,10 @@
 
 **Version:** 1.6.0 · **Status:** Implemented · **Language:** Rust (edition 2021)
 
+Sections 1–9 describe the shipped v1.x architecture and remain stable; §10 is
+the design sketch for the 2.0 line (`docs/PRD-2.0.md`): structure only —
+behavior lives in FSD §9, measurable rules in TRD §2.7.
+
 This document describes the architecture of Cavesson, a deterministic, secure,
 crash-recoverable AI coding-agent harness. It is written for maintainers:
 it explains *how* the system is structured and *why*, so changes can be made
@@ -40,9 +44,9 @@ src/
   lib.rs         Public module surface of the library
   cli/           Command-line layer (see §5)
   agent/         Agent loop & state machine (see §4)
-  chat.rs        Chat session shell around engine
+  chat.rs        Chat session shell around engine (optional: `interactive` feature)
   config.rs      Layered configuration (global < repo), wizard-friendly
-  engine.rs      The single chat machine used by all surfaces
+  engine/        The single chat machine used by all surfaces (§3 note)
   error.rs       HarnessError + exit-code contract
   llm.rs         Providers, streaming, ModelRouter, tool-call parsing
   mcp.rs         MCP client hub with allowlist enforcement
@@ -60,6 +64,10 @@ tests/           Integration tests (CLI, chat, engine)
 tui/ gui/        Terminal UI and desktop GUI crates (out of scope here)
 ```
 
+`engine/` is split like `agent/` and `cli/`: `events` (UiEvent wire vocabulary),
+`commands` (options/approvers, slash commands, launch parsing), `episode`
+(the one shared `run_episode`) and `driver` (`Engine`, `Boot`). The public
+
 Dependency direction: `main.rs → cli → {lib modules}`; `lib` modules depend
 on each other only through declared imports (no cycles).
 
@@ -71,7 +79,7 @@ on each other only through declared imports (no cycles).
 ┌──────────────────────────────────────────────────────┐
 │  CLI (src/cli/*)  ·  TUI  ·  GUI                      │  presentation
 ├──────────────────────────────────────────────────────┤
-│  engine.rs — chat machine (episodes, slash cmds)      │
+│  engine/   — chat machine (episodes, slash cmds)      │
 │  agent/   — one-shot run loop + formal state machine  │  orchestration
 ├──────────────────────────────────────────────────────┤
 │  llm · tools · patch · mcp · memory · security        │  capabilities
@@ -144,7 +152,7 @@ parses arguments and routes `Commands::*` variants to `cmd_*` handlers.
 | `mod.rs`        | Re-exports for the dispatcher                              | 26  |
 | `shared.rs`     | `pick_approver`, `print_outcome`, signal handler, `parse_duration` (+ unit tests) | 130 |
 | `run.rs`        | `cmd_run`, `cmd_resume`                                    | 80  |
-| `chat.rs`       | `cmd_chat` → delegates to `cavesson::chat`                 | 32  |
+| `chat.rs`       | `cmd_chat` → delegates to `cavesson::chat` (lib feature `interactive`, default on) | 32  |
 | `session.rs`    | `cmd_sessions list/inspect/prune`                          | 155 |
 | `config_cmds.rs`| `cmd_config init/validate/show`                            | 78  |
 | `wizard.rs`     | Interactive provider-setup wizard                          | 346 |
@@ -238,3 +246,49 @@ and LLM interaction emits structured `UiEvent`s consumed by sinks.
   handlers; signatures therefore spell out `cavesson::error::Result<i32>`.
 - Adding a subcommand = new variant in `cli/types.rs` + handler module +
   one arm in `main.rs`; no other wiring required.
+
+---
+
+## 10. Structure for 2.0 Features (planned)
+
+Design constraints from `docs/PRD-2.0.md` §4/§5: every 2.0 feature routes
+through the event log or is rejected (PR-PRI-7 mitigation), nothing new calls
+home (PR-PRI-2), no runtime ecosystem at install time (PR-PRI-5). Nothing in
+this section ships yet; IDs reference PRD-2.0 requirements.
+
+### 10.1 Portability & reporting (§5.1)
+
+| Feature | Where it lands | Design note |
+|---|---|---|
+| `sessions export/import` (PR-REQ-1) | `src/session_io.rs` (new module) over existing `store` queries | Export serializes `events` rows via `md`-style formatting or NDJSON; `--sanitize` reuses `security::SecretRedactor`. Importers map foreign JSONL into `events` with `source = imported`; schema unchanged (no new tables — stats/export must stay derivable from the event log). Imported sessions get `status = imported`, which existing UIs already treat as non-replayable. |
+| `stats` (PR-REQ-2) | `src/stats.rs` (new module), SQL aggregates over `events`/`tool_calls` | Zero storage additions: token counts already land in `llm_traces`/event payloads. Estimates multiply recorded token counts by a pricing table held beside provider config; output labelled "estimate" everywhere (TRD TR-2.2). |
+| `doctor` (PR-REQ-5) | `src/cli/diagnose.rs` + checks composed from existing modules (`config::load`, `security::WorkspaceJail`, `store` integrity pragma, `mcp` handshake with timeout) | Check list is data (name, probe fn, fix hint), not hardcoded prints, so every FAIL can name cause + fix (PR-RSK-5). Mock provider keeps doctor offline-capable. |
+
+### 10.2 Session control (§5.2)
+
+| Feature | Where it lands | Design note |
+|---|---|---|
+| Steer/queue (PR-REQ-3) | New `UiEvent` variants + an inbound-message channel in `engine`/`agent::loop_`; no state-machine edges removed | Queued messages are persisted events before delivery (PR-PRI-3). The formal machine gains additive states/transitions only (TRD TR-2.3); feature-flagged per PR-RSK-3 so the v1.x contract stays intact. Cancellation path (exit 3) untouched. |
+| Fork/revert (PR-REQ-4) | `store` helpers copying `events` up to a checkpoint id; revert marks post-checkpoint events superseded rather than deleting | Auditability first: revert keeps history inspectable ("no silent loss"), conversation logic excludes superseded events. Workspace files never touched — PR-OUT-5 stated in output text. |
+
+### 10.3 CI contract, recipes, presets (§5.3–5.4)
+
+| Feature | Where it lands | Design note |
+|---|---|---|
+| Bundle I/O (PR-REQ-6) | Extend `agent/bundle.rs` (already loads bundles) with `--bundle-out`; `replay --bundle` reuses the mock replay path | A bundle is a directory: events + redacted trace + manifest. Verification path must perform zero network I/O (offline test in TRD TR-2.6). Exit codes unchanged. |
+| Prompt files & recipes (PR-REQ-8) | `run --prompt-file` is CLI sugar; recipes parse TOML into existing `RunOptions`/provider selection | Recipes compose existing options — they add no execution path, so budgets/approvals/jail apply without new enforcement code. Recipe schema published next to `cli/types.rs` docs. |
+| Provider presets (PR-REQ-10) | Wizard preset table in `cli/wizard.rs` writing existing OpenAI-compatible adapter config | Explicitly no adapter code; presets are named `(base_url, model list)` tuples. |
+
+### 10.4 Boundary & docs (§5.5–5.6)
+
+Boundary wording (PR-REQ-9) touches help strings and docs only — grep-tested
+per TRD TR-2.9. English-first (PR-REQ-11) is a docs process rule; canonical
+text is `README.md` + `docs/*.md`.
+
+### 10.5 Embedding direction (2.1, PR-REQ-7)
+
+Direction only, not designed here: publishing the library crate requires
+freezing the `lib.rs` surface under semver (existing convention: public API
+exclusively via `lib.rs` re-exports, §9), then an `acp` stdio subcommand that
+drives the same `engine` behind a protocol shim. No new core types until OQ-1
+is decided.

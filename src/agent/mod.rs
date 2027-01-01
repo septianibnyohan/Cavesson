@@ -11,6 +11,7 @@
 //! - [`run`]: one-shot run entry points (`fresh` / `resume`);
 //! - [`session`]: chat sessions, episodes and runtime switches;
 //! - [`loop_`]: the main turn/tool loop and terminal states;
+//! - [`status`]: OSC 7501 program-status reporting (Herdr agents list);
 //! - [`checkpoint`]: checkpoint persistence;
 //! - [`helpers`]: small loop helpers (`truncate`, `summarize_args`, ...);
 //! - [`bundle`]: session bundle loading and router construction.
@@ -23,6 +24,7 @@ mod core;
 mod helpers;
 mod loop_;
 pub mod run;
+pub mod status;
 pub mod session;
 pub mod state;
 pub mod ui;
@@ -62,6 +64,8 @@ pub struct Agent {
     pub approver: Arc<dyn Approver>,
     pub cancel: CancelHandle,
     pub ui: Ui,
+    /// OSC 7501 status reporter (terminal orchestrators like Herdr).
+    pub status: Arc<status::StatusReporter>,
     pub otlp: OtlpExporter,
 }
 

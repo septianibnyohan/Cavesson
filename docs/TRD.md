@@ -1,10 +1,12 @@
 # Cavesson — Technical Requirements Document (TRD)
 
-**Version:** 1.6.0 · **Status:** Implemented · **Companion:** `docs/SDD.md`
+**Version:** 1.6.0 · **Status:** Implemented · **Companions:** `docs/FSD.md` (behavior), `docs/SDD.md` (architecture)
 
 The TRD states *what* the system must guarantee and under what constraints.
 Requirements are numbered (`FR-*`, `NFR-*`, `IF-*`, `AC-*`) so they can be
-referenced from issues, reviews and tests.
+referenced from issues, reviews and tests. Product requirements (`PR-REQ-*`)
+are owned by `docs/PRD-2.0.md`; §2.7 below maps them to measurable rules and
+acceptance criteria without restating product scope.
 
 ---
 
@@ -180,9 +182,60 @@ separate TUI crate and desktop GUI crate consume the library.
 
 ---
 
+### 2.7 Measurable rules for 2.0 features (planned; owner: PRD-2.0)
+
+Each rule is testable and bounded; behavior lives in FSD §9, structure in
+SDD §10, rendering in `docs/ui-ux.md`. No rule here may require a hosted
+service, new outbound network calls, or writes outside `.agent/`.
+
+- **TR-2.1 Export/import (PR-REQ-1)** — `sessions export --sanitize` output
+  contains zero strings matching the `SecretRedactor` known-secret corpus
+  (tested against fixture events); exports round-trip through their format
+  parser losslessly for Cavesson-native sessions; imported foreign sessions
+  expose no replay affordance and dropped fields produce ≥ 1 warning event.
+- **TR-2.2 Stats (PR-REQ-2)** — `stats` results are computed only from
+  `events`/`tool_calls` rows (no schema additions); recomputing over the same
+  log twice yields identical numbers; every cost figure renders with an
+  "estimate" label; `--json` emits one object per group plus totals.
+- **TR-2.3 Steer & queue (PR-REQ-3)** — enqueue during streaming delivers
+  after the current turn exactly once and persists `queued` + `delivered`
+  events; cancellation keeps exit code 3 semantics unchanged; state-machine
+  transitions introduced by steering are additive (existing legal-edge table
+  unmodified).
+- **TR-2.4 Fork & revert (PR-REQ-4)** — fork copies exactly the events up to
+  and including the named checkpoint; revert drops precisely the events after
+  the checkpoint and touches zero workspace files (verified by directory
+  hash before/after); both confirmations render counts, never silence.
+- **TR-2.5 Doctor (PR-REQ-5)** — each of the eight checks returns pass/fail
+  deterministically; any FAIL produces exit ≠ 0 and a message containing both
+  a cause and a fix command; the MCP probe enforces its timeout (no silent
+  hang); mock-provider mode completes doctor fully offline.
+- **TR-2.6 CI contract (PR-REQ-6)** — `run --json` output parses as NDJSON
+  line-by-line; `replay --bundle <dir>` performs zero network I/O (offline
+  test); tampered bundle exits 6 naming the first divergent event id; exit
+  codes match the v1.x table exactly.
+- **TR-2.8 Recipes (PR-REQ-8)** — recipe TOML validates against a published
+  schema; unknown/invalid keys fail with exit 2 naming the field; a recipe's
+  budget caps are enforced by the existing loop (no bypass path); running the
+  same recipe twice with the mock provider produces identical events except
+  timestamps.
+- **TR-2.9 Boundary wording (PR-REQ-9)** — `--help` text for modes and jail
+  contains no isolation/sandbox claims (grep-tested); redaction docs state
+  the known-shapes limitation explicitly.
+- **TR-2.11 English-first (PR-REQ-11)** — canonical `docs/` and README text
+  passes a language check (no untranslated blocks); release notes ship in
+  English.
+
+Acceptance when implemented: each TR-n lands with integration tests in
+`tests/` following AC-1..AC-7 conventions; `cargo test` stays green (AC-7).
+
+---
+
 ## 8. Traceability
 
 Requirements map onto the architecture described in `docs/SDD.md`:
 state machine → SDD §4.1; CLI surface → SDD §5; storage → SDD §6.2;
-security → SDD §6.3; exit codes → SDD §6.1. Tests referenced in §5 live in
-`tests/` and inline `#[cfg(test)]` modules.
+security → SDD §6.3; exit codes → SDD §6.1; 2.0 additions (§2.7) → SDD §10.
+Tests referenced in §5 live in `tests/` and inline `#[cfg(test)]` modules.
+Product ownership: `PR-REQ-*` in `docs/PRD-2.0.md` → FSD §9 behavior →
+TRD §2.7 rules → SDD §10 structure.

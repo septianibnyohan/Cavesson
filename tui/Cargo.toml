@@ -1,6 +1,6 @@
 [package]
 name = "cavesson-tui"
-version = "1.6.0"
+version = "1.6.1"
 edition = "2021"
 description = "Cavesson full-screen terminal UI — same engine, sessions and commands as `cavesson chat`"
 license = "MIT"
@@ -18,7 +18,9 @@ path = "src/lib.rs"
 [workspace]
 
 [dependencies]
-cavesson = { path = ".." }
+# `interactive` off: the TUI has its own input handling, so the rustyline line
+# REPL (and rustyline itself) is not compiled here.
+cavesson = { path = "..", default-features = false }
 ratatui = "0.30"
 unicode-width = "0.2"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time"] }

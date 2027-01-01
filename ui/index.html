@@ -1,0 +1,270 @@
+<!doctype html>
+<html lang="en" data-theme="dark" data-density="comfortable" dir="ltr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Cavesson — UI/UX Design</title>
+    <meta name="description" content="Interactive UI/UX design spec for Cavesson: principles, tokens, surfaces, the UiEvent rendering contract, states, and flows." />
+    <link rel="stylesheet" href="./styles.css" />
+    <script src="./app.js" defer></script>
+  </head>
+  <body>
+    <a class="skip-link" href="#main">Skip to content</a>
+
+    <header class="topbar">
+      <div class="topbar-title">
+        <span class="brand">cavesson</span>
+        <span aria-hidden="true">/</span>
+        <h1>UI/UX Design</h1>
+        <span class="badge">2.0 draft</span>
+      </div>
+      <div role="group" aria-label="Preview controls">
+        <button type="button" class="ctrl" id="btn-theme" aria-pressed="false">Light</button>
+        <button type="button" class="ctrl" id="btn-dir" aria-pressed="false">RTL</button>
+        <button type="button" class="ctrl" id="btn-density" aria-pressed="false">Compact</button>
+      </div>
+    </header>
+
+    <div class="shell">
+      <nav class="toc" aria-label="Contents">
+        <ol>
+          <li><a href="#purpose">Purpose</a></li>
+          <li><a href="#principles">Design principles</a></li>
+          <li><a href="#tokens">Visual tokens</a></li>
+          <li><a href="#terminal">Terminal prototype</a></li>
+          <li><a href="#approval">Approval dialog</a></li>
+          <li><a href="#events">UiEvent contract</a></li>
+          <li><a href="#states">States</a></li>
+          <li><a href="#portability">Export &amp; import</a></li>
+          <li><a href="#fork">Fork &amp; revert</a></li>
+          <li><a href="#steering">Steer &amp; queue</a></li>
+          <li><a href="#doctor">Doctor &amp; stats</a></li>
+          <li><a href="#traceability">Traceability</a></li>
+        </ol>
+      </nav>
+
+      <main id="main">
+        <section id="purpose" class="section">
+          <h2>Purpose</h2>
+          <p class="lede">
+            Interface specification for Cavesson. It states the interaction model, the surfaces,
+            the components, the visual tokens, and the states every client must show. It is a
+            working prototype so the design can be exercised instead of imagined.
+          </p>
+          <div class="callout">
+            <p>
+              <strong>It owns no behavior and no bounds.</strong>
+              <code>docs/ui-ux.md</code> owns the interface rules (UX-1..7),
+              <code>docs/PRD-2.0.md</code> owns product principles (PR-PRI-*) and requirements
+              (PR-REQ-*), <code>docs/FSD.md</code> owns observable behavior. When this document and
+              an owner disagree, the owner wins.
+            </p>
+          </div>
+          <p class="meta">
+            Files: <code>index.html</code> (structure), <code>styles.css</code> (tokens),
+            <code>app.js</code> (interaction prototypes). No build step, no dependencies, no network.
+          </p>
+        </section>
+
+        <section id="principles" class="section">
+          <h2>Design principles</h2>
+          <p>Each rule derives from a PRD principle (<code>docs/PRD-2.0.md</code> §4).</p>
+          <ul class="cards">
+            <li class="card"><span class="card-id">UX-1 · PR-PRI-1</span><h3>Provable by default</h3><p>Every surface shows the session id and exposes inspect/replay. No silent success.</p></li>
+            <li class="card"><span class="card-id">UX-2 · PR-PRI-2</span><h3>Local-first</h3><p>No sign-in walls, no telemetry consent. Keys are referenced by env-var name, never persisted by a UI field.</p></li>
+            <li class="card"><span class="card-id">UX-3 · PR-PRI-3</span><h3>Durable before visible</h3><p>The transcript renders persisted events; streaming text is marked provisional until it lands in the store.</p></li>
+            <li class="card"><span class="card-id">UX-4 · PR-PRI-4</span><h3>Guardrails, not sandbox</h3><p>Buttons say approve/deny. The status line always shows mode and jail root.</p></li>
+            <li class="card"><span class="card-id">UX-5 · PR-PRI-6</span><h3>No silent loss</h3><p>Truncation, redaction, denials, and budget stops render as explicit events — never collapsed.</p></li>
+            <li class="card"><span class="card-id">UX-6 · PR-PRI-7</span><h3>Terminal-first</h3><p>Everything is keyboard-operable; the plain terminal is the reference surface.</p></li>
+            <li class="card"><span class="card-id">UX-7 · PR-PRI-8</span><h3>Files over settings</h3><p>Prompts, recipes, exports shown as paths — reviewable artifacts.</p></li>
+          </ul>
+        </section>
+
+        <section id="tokens" class="section">
+          <h2>Visual tokens</h2>
+          <p>Semantic names; color is never the only signal — every state carries a text marker
+          (<span class="marker m-ok">✓</span> <span class="marker m-danger">✗</span>
+          <span class="marker">▶</span> <span class="marker">◆</span>
+          <span class="marker">▮</span> <span class="marker m-warn">?</span>).</p>
+          <table>
+            <tr><th>Token</th><th>Meaning</th><th>Never used for</th></tr>
+            <tr><td><code>accent</code></td><td>brand, session identity</td><td>errors</td></tr>
+            <tr><td><code>ok</code></td><td>tool success, doctor ✓</td><td>warnings</td></tr>
+            <tr><td><code>warn</code></td><td>budget near cap, queued state</td><td>failures</td></tr>
+            <tr><td><code>danger</code></td><td>denied tools, FAIL, exit ≥ 4</td><td>informational highlights</td></tr>
+            <tr><td><code>muted</code></td><td>provisional text, redaction markers</td><td>anything the user must read</td></tr>
+            <tr><td><code>boundary</code></td><td>status line: mode, jail root</td><td>body content</td></tr>
+          </table>
+        </section>
+
+        <section id="terminal" class="section">
+          <h2>Terminal prototype</h2>
+          <p>The reference run view (<code>docs/ui-ux.md</code> §4.1). Press <em>Play run</em> to
+          replay the event stream; the approval step blocks until decided (deny on timeout).</p>
+          <div class="terminal" role="img" aria-label="Terminal run view mockup">
+            <div class="terminal-status">
+              <span>cavesson 2.0</span><span>session 0190a3f2</span>
+              <span>mode safe</span><span>jail /home/u/proj</span><span>model claude-sonnet</span>
+            </div>
+            <div class="terminal-body" id="term-body" aria-live="polite"></div>
+          </div>
+          <div class="term-controls">
+            <button type="button" class="ctrl" id="btn-play">Play run</button>
+            <button type="button" class="ctrl" id="btn-reset">Reset</button>
+          </div>
+        </section>
+
+        <section id="approval" class="section">
+          <h2>Approval dialog</h2>
+          <p>Shown by the prototype when the run reaches the <code>apply_patch</code> call.
+          Full redacted arguments are visible <em>before</em> the decision; no collapsed diff at
+          approval time (UX-4).</p>
+          <div class="term-controls">
+            <button type="button" class="ctrl" id="btn-approve-demo">Open approval dialog</button>
+          </div>
+          <dialog id="approval-dialog" aria-labelledby="dlg-title">
+            <div class="dialog-head" id="dlg-title">? approval required · mode safe · tool apply_patch (mutating)</div>
+            <div class="dialog-body">
+              <p>cavesson requests a workspace mutation:</p>
+              <pre>--- a/src/engine.rs
++++ b/src/engine.rs
+@@ -41,6 +41,9 @@
+ fn route(req: Request) {
++    // bounded retry with jitter
++    for attempt in 0..3 {
++        send(req).await?;</pre>
+              <p class="meta">arguments redacted where secrets match known shapes (▮ 1)</p>
+            </div>
+            <div class="dialog-actions">
+              <button type="button" class="ctrl btn-yes" id="dlg-yes">[y] approve once</button>
+              <button type="button" class="ctrl btn-always" id="dlg-always">[a] always</button>
+              <button type="button" class="ctrl btn-no" id="dlg-no">[n] deny</button>
+            </div>
+          </dialog>
+        </section>
+
+        <section id="events" class="section">
+          <h2>UiEvent rendering contract</h2>
+          <p>All surfaces render the same event vocabulary. Exit-code semantics are part of the UI
+          (UX-1): scripts and humans read the same truth.</p>
+          <table>
+            <tr><th>Event</th><th>Marker</th><th>Must show</th></tr>
+            <tr><td><code>TurnStart</code></td><td><span class="marker">◆</span></td><td>turn number, model, provider</td></tr>
+            <tr><td><code>AssistantText</code></td><td class="muted">…</td><td>provisional until persisted (UX-3)</td></tr>
+            <tr><td><code>ToolCallStart</code></td><td><span class="marker">▶</span></td><td>kind: read / mutating / privileged</td></tr>
+            <tr><td><code>ApprovalRequest</code></td><td><span class="marker m-warn">?</span></td><td>mode in header; y/a/n, deny on timeout</td></tr>
+            <tr><td><code>ToolResult</code></td><td><span class="marker m-ok">✓</span> / <span class="marker m-danger">✗</span></td><td>bytes truncated, exit code (UX-5)</td></tr>
+            <tr><td><code>Redaction</code></td><td><span class="marker">▮</span></td><td>count and category only; never expandable</td></tr>
+            <tr><td><code>Checkpoint</code></td><td><span class="marker">◆</span></td><td>checkpoint id (anchor for fork/revert)</td></tr>
+            <tr><td><code>BudgetWarning</code></td><td class="m-warn">▲</td><td>cap name, current vs. limit</td></tr>
+            <tr><td><code>RunEnd</code></td><td>—</td><td>exit code + meaning (PRD v1.6 §3.4)</td></tr>
+            <tr><td><code>Error</code></td><td><span class="marker m-danger">✗</span></td><td>cause + suggested fix; never a bare stack</td></tr>
+          </table>
+        </section>
+
+        <section id="states" class="section">
+          <h2>States every surface must render</h2>
+          <table>
+            <tr><th>State</th><th>Rendering rule</th></tr>
+            <tr><td>Waiting for approval</td><td>prompt is the focus; status line dimmed</td></tr>
+            <tr><td>Streaming</td><td>provisional marker; no approval prompt mid-stream</td></tr>
+            <tr><td>Tool running</td><td>spinner + elapsed; Ctrl-C hint after 5 s</td></tr>
+            <tr><td>Truncated output</td><td><code>… +N KB clipped</code> banner, never silent</td></tr>
+            <tr><td>Budget exceeded</td><td>red line + exit 4 meaning at RunEnd</td></tr>
+            <tr><td>Cancelled</td><td>exit 3 + what completed (idempotency journal)</td></tr>
+            <tr><td>Replay mismatch</td><td>exit 6 + first divergent event id and hash pair</td></tr>
+            <tr><td>Imported session</td><td>persistent <code>imported, read-only</code> badge; replay affordance hidden, not greyed (UX-5)</td></tr>
+          </table>
+        </section>
+
+        <section id="portability" class="section">
+          <h2>Session export &amp; import <span class="req-id">PR-REQ-1</span></h2>
+          <p>Exports are reviewable file artifacts (<code>md|json|ndjson</code>). Imports from foreign
+          formats create an <strong>imported, read-only</strong> session — never replayable; unparseable
+          fields drop with a reported warning (UX-5, PR-RSK-2).</p>
+          <div class="terminal" role="img" aria-label="Export and import output mockup">
+            <div class="terminal-body">$ cavesson sessions export 0190a3f2 --format ndjson --sanitize &gt; session.ndjson
+exported 214 events → session.ndjson · <span class="muted">▮ redacted (7 secrets, category only)</span>
+$ cavesson sessions import claude-code.jsonl
+imported as session 0190b7c1 · <span class="boundary">imported, read-only</span>
+<span class="warn">▲</span> warning: 3 unknown fields dropped from source records — recorded as event (no silent loss)</div>
+          </div>
+          <p class="meta">Imported sessions carry a persistent badge; the replay affordance is
+          <em>hidden, not greyed out</em> (UX-5 honesty):</p>
+          <p><span class="imported-badge">imported · read-only</span></p>
+          <label class="toggle-row"><input type="checkbox" id="opt-nosan" /> show what an unsanitized export reports</label>
+          <div class="terminal"><div class="terminal-body" id="export-preview"></div></div>
+        </section>
+
+        <section id="fork" class="section">
+          <h2>Fork &amp; revert <span class="req-id">PR-REQ-4</span></h2>
+          <p>Checkpoints (<span class="marker">◆</span>) are visible anchors. Fork confirms with a copy
+          summary; revert states plainly what it will <em>not</em> touch — the filesystem is git's job
+          (PR-OUT-5 made visible).</p>
+          <div class="terminal" role="img" aria-label="Fork and revert confirmation mockup">
+            <div class="terminal-body">$ cavesson sessions fork 0190a3f2 --at checkpoint:0190a3f2-7
+new session 0190c1d9 from checkpoint 0190a3f2-7 · 182 events copied
+$ cavesson sessions revert 0190a3f2 --to checkpoint:0190a3f2-7
+conversation events after <span class="muted">14:32:07</span> will be dropped
+<span class="danger">workspace files are not reverted — use git.</span> (PR-OUT-5)</div>
+          </div>
+        </section>
+
+        <section id="steering" class="section">
+          <h2>Steer &amp; queue <span class="req-id">PR-REQ-3</span></h2>
+          <p>While a run streams: Enter enqueues a message (delivered after the current turn); first
+          <kbd>Esc</kbd> means “interrupt after this tool call”, second <kbd>Esc</kbd> cancels (exit 3
+          path). The UI always states which one it heard (UX-5). Try it:</p>
+          <div class="terminal" role="img" aria-label="Steering and queueing mockup">
+            <div class="terminal-status">
+              <span>cavesson 2.0</span><span>session 0190a3f2</span>
+              <span>mode safe</span><span>jail /home/u/proj</span><span>model claude-sonnet</span>
+            </div>
+            <div class="terminal-body" id="term-steer" aria-live="polite"></div>
+          </div>
+          <div class="term-controls">
+            <button type="button" class="ctrl" id="btn-stream">Start streaming turn</button>
+            <button type="button" class="ctrl" id="btn-enqueue">Enter — enqueue message</button>
+            <button type="button" class="ctrl" id="btn-esc">Esc</button>
+            <button type="button" class="ctrl" id="btn-steer-reset">Reset</button>
+          </div>
+        </section>
+
+         <section id="doctor" class="section">
+          <h2>Doctor &amp; stats surfaces</h2>
+          <p>Every <span class="marker m-danger">✗</span> ends with the exact fix command
+          (PR-RSK-5). Cost is always labelled an estimate (PR-RSK-4).</p>
+          <div class="terminal" role="img" aria-label="Doctor output mockup">
+            <div class="terminal-body">cavesson doctor
+  <span class="ok">✓</span> config        ~/.config/cavesson/config.toml valid
+  <span class="ok">✓</span> env file      ~/.config/cavesson/env  (0600, 1 key)
+  <span class="danger">✗</span> mcp: rust-analyzer   initialize timed out after 5s
+                          fix: cavesson mcp test rust-analyzer
+  <span class="ok">✓</span> sqlite        integrity ok, 41 sessions, 12 MB
+  <span class="ok">✓</span> redaction     self-test passed
+4 passed · 1 failed <span class="danger">→ exit 1</span></div>
+          </div>
+          <div style="height:12px"></div>
+          <div class="terminal" role="img" aria-label="Stats output mockup">
+            <div class="terminal-body">cavesson stats --since 30d --by model
+  model              tokens in/out    calls   est. cost
+  claude-sonnet      412k / 58k       143     $4.19
+  mock               12k / 1k         21      $0.00
+  total                             164     $4.19 <span class="muted">(estimate from recorded tokens)</span></div>
+          </div>
+        </section>
+
+        <section id="traceability" class="section">
+          <h2>Traceability</h2>
+          <table>
+            <tr><th>Area</th><th>Owner</th></tr>
+            <tr><td>Interface rules UX-1..7</td><td><code>docs/ui-ux.md</code></td></tr>
+            <tr><td>Product principles</td><td><code>docs/PRD-2.0.md</code> §4</td></tr>
+            <tr><td>Exit-code table</td><td><code>docs/PRD.md</code> v1.6 §3.4</td></tr>
+            <tr><td>This prototype</td><td><code>ui/</code> — no build, no deps, no network</td></tr>
+          </table>
+        </section>
+      </main>
+    </div>
+  </body>
+</html>

@@ -1,0 +1,169 @@
+/* Cavesson UI/UX prototype — semantic tokens per docs/ui-ux.md §5.
+   No build step, no dependencies, no network. */
+
+:root {
+  --accent: #7aa2f7;
+  --ok: #9ece6a;
+  --warn: #e0af68;
+  --danger: #f7768e;
+  --muted: #565f89;
+  --boundary: #ff9e64;
+  --bg: #1a1b26;
+  --bg-raise: #24283b;
+  --fg: #c0caf5;
+  --border: #2f344d;
+  --radius: 8px;
+  --pad: 12px;
+  --font-mono: ui-monospace, "JetBrains Mono", "Fira Code", Menlo, Consolas, monospace;
+}
+
+html[data-theme="light"] {
+  --accent: #3760bf;
+  --ok: #587539;
+  --warn: #8c6c3e;
+  --danger: #c64343;
+  --muted: #a8acc5;
+  --boundary: #b15c00;
+  --bg: #e1e2e7;
+  --bg-raise: #f5f6fa;
+  --fg: #3760bf;
+  --border: #c4c8da;
+}
+
+html[data-density="compact"] { --pad: 6px; --radius: 4px; }
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--font-mono);
+  font-size: 14px;
+  line-height: 1.55;
+}
+
+html[dir="rtl"] body { direction: rtl; }
+
+.skip-link {
+  position: absolute; left: -999px; top: 0;
+  background: var(--bg-raise); color: var(--fg); padding: 8px;
+}
+.skip-link:focus { left: 8px; z-index: 10; }
+
+/* ---- topbar ---- */
+.topbar {
+  display: flex; justify-content: space-between; align-items: center;
+  padding: 10px 20px; border-bottom: 1px solid var(--border);
+  position: sticky; top: 0; background: var(--bg); z-index: 5;
+}
+.topbar-title { display: flex; align-items: baseline; gap: 10px; }
+.topbar h1 { font-size: 16px; margin: 0; font-weight: 600; }
+.brand { color: var(--accent); font-weight: 700; }
+.badge {
+  font-size: 11px; border: 1px solid var(--border); border-radius: 999px;
+  padding: 1px 8px; color: var(--muted);
+}
+.ctrl {
+  font-family: inherit; font-size: 12px; cursor: pointer;
+  background: var(--bg-raise); color: var(--fg);
+  border: 1px solid var(--border); border-radius: var(--radius);
+  padding: 4px 10px; margin-inline-start: 6px;
+}
+.ctrl[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+
+/* ---- shell / toc ---- */
+.shell { display: grid; grid-template-columns: 220px 1fr; gap: 24px; max-width: 1100px; margin: 0 auto; padding: 24px 20px; }
+@media (max-width: 800px) { .shell { grid-template-columns: 1fr; } .toc { display: none; } }
+.toc { position: sticky; top: 64px; align-self: start; font-size: 13px; }
+.toc ol { list-style: none; padding: 0; margin: 0; }
+.toc a { color: var(--muted); text-decoration: none; display: block; padding: 3px 0; }
+.toc a:hover, .toc a:focus { color: var(--accent); }
+
+/* ---- sections & cards ---- */
+.section { margin-bottom: 40px; }
+.section > h2 { font-size: 18px; border-bottom: 1px solid var(--border); padding-bottom: 6px; }
+.lede { color: var(--muted); }
+.callout {
+  border: 1px solid var(--border); border-left: 3px solid var(--accent);
+  border-radius: var(--radius); padding: var(--pad) 16px; background: var(--bg-raise);
+}
+.meta { font-size: 12px; color: var(--muted); }
+
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; list-style: none; padding: 0; }
+.card { border: 1px solid var(--border); border-radius: var(--radius); padding: var(--pad) 14px; background: var(--bg-raise); }
+.card-id { font-size: 11px; color: var(--accent); letter-spacing: 0.5px; }
+.card h3 { margin: 4px 0; font-size: 14px; }
+.card p { margin: 0; font-size: 12.5px; color: var(--muted); }
+
+/* ---- terminal mock ---- */
+.terminal {
+  border: 1px solid var(--border); border-radius: var(--radius);
+  background: #13141c; overflow: hidden;
+}
+html[data-theme="light"] .terminal { background: #1a1b26; } /* terminal stays dark: it mimics a real tty */
+.terminal-status {
+  display: flex; flex-wrap: wrap; gap: 14px;
+  padding: 8px 14px; border-bottom: 1px solid var(--border);
+  background: var(--bg-raise); font-size: 12.5px; color: var(--boundary);
+}
+.terminal-body { padding: 14px; font-size: 13px; white-space: pre-wrap; color: #a9b1d6; min-height: 260px; }
+.terminal-body .ok { color: var(--ok); }
+.terminal-body .warn { color: var(--warn); }
+.terminal-body .danger { color: var(--danger); }
+.terminal-body .muted { color: var(--muted); }
+.terminal-body .accent { color: var(--accent); }
+.terminal-body .boundary { color: var(--boundary); }
+.caret::after { content: "▌"; animation: blink 1s steps(1) infinite; }
+@keyframes blink { 50% { opacity: 0; } }
+
+.term-controls { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+
+/* ---- approval dialog ---- */
+dialog {
+  border: 1px solid var(--border); border-radius: var(--radius);
+  background: var(--bg-raise); color: var(--fg);
+  font-family: var(--font-mono); max-width: 560px; width: 92vw; padding: 0;
+}
+dialog::backdrop { background: rgba(0,0,0,0.55); }
+.dialog-head { padding: 10px 16px; border-bottom: 1px solid var(--border); font-size: 13px; color: var(--boundary); }
+.dialog-body { padding: 14px 16px; }
+.dialog-body pre {
+  background: #13141c; border: 1px solid var(--border); border-radius: var(--radius);
+  padding: 10px; overflow-x: auto; font-size: 12.5px; margin: 8px 0;
+}
+.dialog-actions { display: flex; gap: 8px; padding: 12px 16px; border-top: 1px solid var(--border); }
+.dialog-actions button { flex: 1; }
+.btn-yes { border-color: var(--ok); color: var(--ok); }
+.btn-always { border-color: var(--warn); color: var(--warn); }
+.btn-no { border-color: var(--danger); color: var(--danger); }
+
+/* ---- tables ---- */
+table { border-collapse: collapse; width: 100%; font-size: 13px; }
+th, td { border: 1px solid var(--border); padding: 6px 10px; text-align: start; vertical-align: top; }
+th { background: var(--bg-raise); }
+code { background: var(--bg-raise); border: 1px solid var(--border); border-radius: 4px; padding: 0 4px; font-size: 12.5px; }
+.marker { font-weight: 700; }
+.m-ok { color: var(--ok); } .m-danger { color: var(--danger); } .m-warn { color: var(--warn); }
+
+.req-id {
+  font-size: 11px; color: var(--accent); border: 1px solid var(--border);
+  border-radius: 999px; padding: 1px 8px; vertical-align: middle;
+}
+
+.imported-badge {
+  display: inline-block; font-size: 12px; letter-spacing: 0.4px;
+  border: 1px solid var(--boundary); color: var(--boundary);
+  border-radius: var(--radius); padding: 2px 10px;
+}
+
+.toggle-row {
+  display: flex; align-items: center; gap: 8px;
+  font-size: 12.5px; color: var(--muted); margin: 10px 0 6px;
+}
+
+kbd {
+  font-family: inherit; font-size: 12px; border: 1px solid var(--border);
+  border-bottom-width: 2px; border-radius: 4px; background: var(--bg-raise);
+  padding: 0 5px;
+}

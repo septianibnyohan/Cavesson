@@ -5,6 +5,7 @@ use crate::error::HarnessError;
 use crate::llm::{build_provider, ChatMessage, ModelRouter, Role};
 use crate::memory::WorkingContext;
 use crate::security::ApprovalMode;
+use crate::agent::status::StatusState;
 use crate::util::{random_id, sha256_hex};
 use serde_json::json;
 use std::time::Duration;
@@ -12,6 +13,18 @@ use super::*;
 
 impl Agent {
     // ------------------------------------------------------------------ chat / episodes
+
+    /// OSC 7501: an open chat session is waiting for input — report idle so
+    /// terminal orchestrators (Herdr) list it right away.
+    pub fn announce_idle(&self) {
+        self.status.report(
+            StatusState::Idle,
+            None,
+            crate::agent::status::APP_NAME,
+            None,
+            None,
+        );
+    }
 
     /// Resolve the chat session to use: continue an explicit `--session`,
     /// continue the latest chat session for this repo (`--continue`), or
@@ -196,6 +209,15 @@ impl Agent {
                 "model": self.router.primary().model(),
             }),
         )?;
+
+        // OSC 7501: the episode is in flight.
+        self.status.report(
+            StatusState::Working,
+            None,
+            crate::agent::status::APP_NAME,
+            Some(prompt),
+            None,
+        );
 
         let max_turns = max_turns.unwrap_or(session.max_turns);
         let mut sctx = SessionCtx {

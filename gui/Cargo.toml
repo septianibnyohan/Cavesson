@@ -1,6 +1,6 @@
 [package]
 name = "cavesson-gui"
-version = "1.6.0"
+version = "1.6.1"
 edition = "2021"
 description = "Cavesson desktop GUI (FLTK) — same engine, sessions and commands as `cavesson chat`"
 license = "MIT"
@@ -17,7 +17,7 @@ default = []
 bundled = ["fltk/fltk-bundled"]
 
 [dependencies]
-cavesson = { path = "..", default-features = false }
+cavesson = { path = "..", default-features = false } # no rustyline: the GUI has its own chat view
 fltk = "1.5"
 tokio = { version = "1", features = ["rt-multi-thread", "time", "macros"] }
 serde_json = "1"

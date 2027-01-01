@@ -305,6 +305,9 @@ pub async fn run(root: PathBuf, opts: ChatOptions) -> Result<i32> {
         session_max_turns,
     )?;
 
+    // OSC 7501: the REPL session is open and waiting for input (Herdr).
+    agent.announce_idle();
+
     let active = Arc::new(AtomicBool::new(false));
     spawn_chat_signal_handler(
         agent.cancel.clone(),
@@ -415,6 +418,8 @@ pub async fn run(root: PathBuf, opts: ChatOptions) -> Result<i32> {
     if let Some(ed) = editor.as_mut() {
         save_history(ed, &history_file);
     }
+    // OSC 7501: the REPL is done; remove cavesson from the agents list.
+    agent.status.clear();
     agent.close_chat_session(&session_id)?;
     if agent.ui.json {
         println!(

@@ -2,9 +2,13 @@
 //!
 //! Module map for the three interfaces: [`engine`] holds the one chat machine
 //! they all run on (`ChatOptions`, slash commands, episodes, `Engine`), while
-//! [`chat`] is only the terminal/CLI shell around it.
+//! [`chat`] is only the terminal/CLI shell around it. The interactive line
+//! REPL (rustyline editor, history, Ctrl+J/Ctrl+C handling) lives behind the
+//! `interactive` feature (default on), so TUI/GUI consumers can build the lib
+//! with `default-features = false` and never compile rustyline.
 
 pub mod agent;
+#[cfg(feature = "interactive")]
 pub mod chat;
 pub mod config;
 pub mod engine;

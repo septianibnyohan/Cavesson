@@ -70,6 +70,7 @@ impl Agent {
             config,
             repo_root: root,
             repo_hash,
+            status: Arc::new(crate::agent::status::StatusReporter::new()),
             store,
             redactor,
             jail,

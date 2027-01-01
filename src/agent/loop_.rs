@@ -5,6 +5,7 @@ use crate::error::{HarnessError, EXIT_BUDGET, EXIT_CANCELLED, EXIT_OK, EXIT_SECU
 use crate::llm::{to_tool_defs, ChatMessage, LlmRequest, Role, ToolCall};
 use crate::memory::WorkingContext;
 use crate::security::{permission_for, Permission};
+use crate::agent::status::{BlockedKind, StatusState};
 use crate::tools::{describe_patch_targets, ToolContext};
 use crate::util::{now_millis, sha256_hex};
 use serde_json::{json, Value};
@@ -260,6 +261,15 @@ impl Agent {
                 self.checkpoint(sm, sctx, State::Checkpointing)?;
 
                 sm.transition_via(State::Completed)?;
+                // OSC 7501: terminal state of the run — a chat session waits
+                // for the next prompt (idle), a one-shot run is done.
+                self.status.report(
+                    if sctx.chat { StatusState::Idle } else { StatusState::Done },
+                    None,
+                    crate::agent::status::APP_NAME,
+                    None,
+                    None,
+                );
                 if sctx.chat {
                     // Chat episode finished: keep the session alive and wait
                     // for the next prompt instead of finalizing it.
@@ -572,6 +582,14 @@ impl Agent {
                     Some("pending"),
                     json!({"tool": tc.name, "summary": summary, "mode": self.config.mode.to_string()}),
                 )?;
+                // OSC 7501: a tool needs the user's approval (Herdr shows "blocked").
+                self.status.report(
+                    StatusState::Blocked,
+                    Some(BlockedKind::Permission),
+                    crate::agent::status::APP_NAME,
+                    Some(&summary),
+                    None,
+                );
                 let req = ApprovalRequest {
                     tool: tc.name.clone(),
                     tool_call_id: tc.id.clone(),
@@ -583,6 +601,14 @@ impl Agent {
                 if self.cancel.is_cancelled() {
                     return Ok(ToolPhaseOutcome::Cancelled);
                 }
+                // Approval answered: the episode continues working.
+                self.status.report(
+                    StatusState::Working,
+                    None,
+                    crate::agent::status::APP_NAME,
+                    None,
+                    None,
+                );
                 if decision == ApprovalDecision::Denied {
                     self.append_event(
                         &sctx.session_id,
@@ -874,6 +900,14 @@ impl Agent {
         sctx: &mut SessionCtx,
     ) -> Result<RunOutcome> {
         let _ = sm.transition_via(State::Cancelled);
+        // OSC 7501: the run stopped (cancelled by the user).
+        self.status.report(
+            if sctx.chat { StatusState::Idle } else { StatusState::Done },
+            None,
+            crate::agent::status::APP_NAME,
+            None,
+            None,
+        );
         self.append_event(
             &sctx.session_id,
             Some(sctx.turn_seq),
@@ -922,6 +956,14 @@ impl Agent {
     ) -> Result<RunOutcome> {
         let _ = sm.transition_via(State::Failed);
         let msg = self.redactor.redact(message);
+        // OSC 7501: the run stopped with an error.
+        self.status.report(
+            StatusState::Error,
+            None,
+            crate::agent::status::APP_NAME,
+            None,
+            Some(&msg),
+        );
         self.append_event(
             &sctx.session_id,
             Some(sctx.turn_seq),
