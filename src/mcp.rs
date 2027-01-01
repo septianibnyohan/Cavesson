@@ -24,6 +24,7 @@ pub struct McpClient {
     next_id: i64,
     timeout: Duration,
     redactor: Arc<SecretRedactor>,
+    #[cfg(unix)]
     pid: Option<u32>,
     pub server_info: Value,
 }
@@ -62,6 +63,9 @@ impl McpClient {
                 cfg.name, cfg.command, e
             ))
         })?;
+        // The process-group kill path below is unix-only; keep the pid out of
+        // the struct on other platforms to avoid an unused-field warning.
+        #[cfg(unix)]
         let pid = child.id();
         let stdin = child
             .stdin
@@ -79,6 +83,7 @@ impl McpClient {
             next_id: 1,
             timeout: Duration::from_millis(cfg.timeout_ms.max(100)),
             redactor,
+            #[cfg(unix)]
             pid,
             server_info: Value::Null,
         };

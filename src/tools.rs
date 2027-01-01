@@ -623,6 +623,7 @@ pub async fn run_command_sandboxed(
     let mut child = cmd
         .spawn()
         .map_err(|e| HarnessError::Fatal(format!("failed to spawn command: {}", e)))?;
+    #[cfg(unix)]
     let pid = child.id();
 
     let mut stdout_pipe = child.stdout.take();

@@ -27,12 +27,12 @@ pub(crate) fn prompt_config_line(prompt: &str) -> Result<String> {
 /// middle-click, bracketed paste) give visible feedback; backspace edits and
 /// Ctrl+C cancels. Non-TTY input (pipes/tests) is read as a normal line.
 pub(crate) fn prompt_config_secret(prompt: &str) -> Result<String> {
-    use std::io::{Read, Write};
     if !std::io::stdin().is_terminal() {
         return prompt_config_line(prompt);
     }
     #[cfg(unix)]
     {
+        use std::io::{Read, Write};
         use std::os::unix::io::AsRawFd;
         struct Guard {
             fd: i32,

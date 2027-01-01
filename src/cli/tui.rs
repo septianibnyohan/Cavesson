@@ -1,6 +1,8 @@
 //! Hand-off to the separate `cavesson-tui` binary and shared path helpers.
 
 use cavesson::config::Config;
+#[cfg(not(unix))]
+use cavesson::error::EXIT_FATAL;
 use cavesson::error::{HarnessError, Result};
 use std::path::{Path, PathBuf};
 

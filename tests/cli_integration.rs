@@ -667,9 +667,9 @@ fn ac6_path_traversal_is_blocked_and_logged() {
 
 #[test]
 fn ac6_symlink_escape_is_blocked() {
-    let repo = Repo::new();
     #[cfg(unix)]
     {
+        let repo = Repo::new();
         std::os::unix::fs::symlink("/etc", repo.path().join("etc_link")).unwrap();
         let script = json!([
             {"tool_calls": [{"name": "read_file", "arguments": {"path": "etc_link/hostname"}}]},
@@ -721,6 +721,7 @@ fn ac7_sigint_cancels_gracefully_with_exit_3_and_clean_db() {
     .stderr(Stdio::piped())
     .spawn()
     .unwrap();
+    #[cfg(unix)]
     let pid = child.id();
     // Wait until the child command is running (tool.started event present).
     let deadline = Instant::now() + Duration::from_secs(10);
