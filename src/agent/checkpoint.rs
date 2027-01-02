@@ -1,11 +1,16 @@
 //! Checkpoint persistence: snapshot the session state after every step.
 
+use super::*;
 use crate::util::sha256_hex;
 use serde_json::json;
-use super::*;
 
 impl Agent {
-    pub(crate) fn checkpoint(&self, sm: &mut StateMachine, sctx: &SessionCtx, state: State) -> Result<()> {
+    pub(crate) fn checkpoint(
+        &self,
+        sm: &mut StateMachine,
+        sctx: &SessionCtx,
+        state: State,
+    ) -> Result<()> {
         let _ = sm;
         let state_name = state.as_str();
         let snapshot = json!({

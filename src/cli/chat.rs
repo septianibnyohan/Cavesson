@@ -4,13 +4,11 @@ use std::path::PathBuf;
 #[cfg(not(feature = "interactive"))]
 use cavesson::error::HarnessError;
 
-
-
 /// `cavesson chat [--session ID] [--continue]` — interactive multi-episode loop.
+#[allow(clippy::too_many_arguments)]
 pub(crate) async fn cmd_chat(
     // `root` is only consumed by the `interactive` REPL.
-    #[allow(unused_variables)]
-    root: PathBuf,
+    #[allow(unused_variables)] root: PathBuf,
     session: Option<String>,
     continue_last: bool,
     mode: Option<String>,

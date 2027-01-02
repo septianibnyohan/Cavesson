@@ -1,6 +1,12 @@
 # cavesson
 
 <p align="center">
+  <a href="https://github.com/septianibnyohan/Cavesson/actions/workflows/ci.yml"><img src="https://github.com/septianibnyohan/Cavesson/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI status (main)"></a>
+  <a href="https://github.com/septianibnyohan/Cavesson/releases/latest"><img src="https://img.shields.io/github/v/release/septianibnyohan/Cavesson" alt="Latest release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="License: MIT"></a>
+</p>
+
+<p align="center">
   <img src="assets/demo/cavesson-demo.gif" width="760"
        alt="cavesson chat demo: prompt -> read_file -> apply_patch -> final answer">
 </p>
@@ -149,10 +155,14 @@ GUI build prerequisites (Linux) and the packaging scripts are listed in
 ## Testing
 
 ```bash
-cargo test                      # 80 unit + 1 bin + 52 integration tests
+cargo test                      # 82 unit + 1 bin + 52 integration tests
 cargo test --manifest-path tui/Cargo.toml
 cargo clippy --all-targets
 ```
+
+CI (`.github/workflows/ci.yml`) runs `fmt` + `clippy -D warnings` + the test suites on
+every push to `main` and every PR; `release.yml` calls the same workflow on a tag, so
+`publish` cannot run from a red commit.
 
 Integration tests map PRD §11 acceptance criteria: code editing end-to-end, JSON-Schema
 validation gate, crash recovery & idempotency, deterministic replay + tampered-trace exit 6,
@@ -180,6 +190,7 @@ tests/            cli / chat / engine integration tests
 - [`docs/PRD.md`](docs/PRD.md) — v1.x contract · [`docs/PRD-2.0.md`](docs/PRD-2.0.md) · [`docs/ui-ux.md`](docs/ui-ux.md)
 - [`docs/FSD.md`](docs/FSD.md) · [`docs/SDD.md`](docs/SDD.md) · [`docs/TRD.md`](docs/TRD.md)
 - [`RELEASE_NOTES-1.6.1.md`](RELEASE_NOTES-1.6.1.md)
+- [`docs/repo-metadata.md`](docs/repo-metadata.md) — GitHub About panel: description, topics, social preview
 - Portable static build: `scripts/build-release.sh` (musl by default). The cross-platform
   release matrix (Ubuntu / Fedora / macOS / Windows) and packaging scripts are documented in
   [`README.id.md`](README.id.md#rilis-lintas-platform-ubuntu-pop_os-fedora-macos-windows)

@@ -82,7 +82,9 @@ pub fn parse(src: &str) -> Vec<MdBlock> {
         } else {
             // Consecutive plain lines form one paragraph.
             let mut para: Vec<&str> = vec![line];
-            while i + 1 < lines.len() && !lines[i + 1].trim().is_empty() && !starts_block(lines[i + 1])
+            while i + 1 < lines.len()
+                && !lines[i + 1].trim().is_empty()
+                && !starts_block(lines[i + 1])
             {
                 i += 1;
                 para.push(lines[i]);
@@ -98,7 +100,10 @@ fn fence_lang(line: &str) -> Option<String> {
     let t = line.trim_start();
     let rest = t.strip_prefix("```")?;
     let lang = rest.trim();
-    if lang.chars().all(|c| c.is_alphanumeric() || "+#.-_".contains(c)) {
+    if lang
+        .chars()
+        .all(|c| c.is_alphanumeric() || "+#.-_".contains(c))
+    {
         Some(lang.to_string())
     } else {
         None
@@ -259,21 +264,37 @@ mod tests {
                 text: "one".into()
             }
         );
-        assert_eq!(blocks[4], MdBlock::Code { lang: "rust".into(), text: "fn x() {}".into() });
+        assert_eq!(
+            blocks[4],
+            MdBlock::Code {
+                lang: "rust".into(),
+                text: "fn x() {}".into()
+            }
+        );
     }
 
     #[test]
     fn inline_styles() {
         let runs = inline("a `code` **b** *i* [x](http://y)");
-        assert!(runs.iter().any(|r| r.kind == InlineKind::Code && r.text == "code"));
-        assert!(runs.iter().any(|r| r.kind == InlineKind::Bold && r.text == "b"));
-        assert!(runs.iter().any(|r| r.kind == InlineKind::Italic && r.text == "i"));
-        assert!(runs.iter().any(|r| r.kind == InlineKind::Link && r.text == "x"));
+        assert!(runs
+            .iter()
+            .any(|r| r.kind == InlineKind::Code && r.text == "code"));
+        assert!(runs
+            .iter()
+            .any(|r| r.kind == InlineKind::Bold && r.text == "b"));
+        assert!(runs
+            .iter()
+            .any(|r| r.kind == InlineKind::Italic && r.text == "i"));
+        assert!(runs
+            .iter()
+            .any(|r| r.kind == InlineKind::Link && r.text == "x"));
     }
 
     #[test]
     fn streaming_partial_fence() {
         let blocks = parse("look:\n```sh\necho hi");
-        assert!(matches!(&blocks[1], MdBlock::Code { lang, text } if lang == "sh" && text == "echo hi"));
+        assert!(
+            matches!(&blocks[1], MdBlock::Code { lang, text } if lang == "sh" && text == "echo hi")
+        );
     }
 }

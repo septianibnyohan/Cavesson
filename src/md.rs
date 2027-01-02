@@ -473,9 +473,9 @@ impl MdStream {
             let mut idx = indent_len;
             let bytes = line.as_bytes();
             while idx < line.len() {
-                if bytes[idx] == b'>' {
-                    idx += 1;
-                } else if bytes[idx] == b' ' && line[..idx].ends_with('>') {
+                let quote_marker =
+                    bytes[idx] == b'>' || (bytes[idx] == b' ' && line[..idx].ends_with('>'));
+                if quote_marker {
                     idx += 1;
                 } else {
                     break;

@@ -246,7 +246,7 @@ def write_ico(path: Path, sizes: list[int]) -> None:
     path.write_bytes(header + entries + payload)
 
 
-def draw_preview(ctx: cairo.Context, width: int, height: int) -> None:
+def draw_brand_sheet(ctx: cairo.Context, width: int, height: int) -> None:
     """Brand sheet: light + dark lockups, icon sizes, palette."""
     light_h = 360
     ctx.set_source_rgb(*PAPER)
@@ -304,6 +304,56 @@ def draw_preview(ctx: cairo.Context, width: int, height: int) -> None:
     draw_text(ctx, footer, width - 70 - fw, height - 34, FONT_MED, 14, MUTED_DARK)
 
 
+def _text_width(family: str, size: float, text: str) -> float:
+    """Advance width of `text` in `family`/`size` (for centring)."""
+    tmp = cairo.ImageSurface(cairo.FORMAT_ARGB32, 8, 8)
+    ctx = cairo.Context(tmp)
+    ctx.select_font_face(family, cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_NORMAL)
+    ctx.set_font_size(size)
+    return ctx.text_extents(text).x_advance
+
+
+def draw_social_preview(ctx: cairo.Context, width: int, height: int) -> None:
+    """GitHub social preview card: 1280x640 (1.91:1) dark lockup on ink."""
+    grad = cairo.LinearGradient(0, 0, width, height)
+    grad.add_color_stop_rgb(0, *TILE_A)
+    grad.add_color_stop_rgb(1, *NIGHT)
+    ctx.set_source(grad)
+    ctx.rectangle(0, 0, width, height)
+    ctx.fill()
+
+    # hairline frame, inset: keeps the card readable when the edges get cropped
+    rounded_rect(ctx, 26, 26, width - 52, height - 52, 30)
+    ctx.set_source_rgba(1, 1, 1, 0.07)
+    ctx.set_line_width(2)
+    ctx.stroke()
+
+    wm_adv, tag_w, _xh, _cap, _gap, _block_h = _measure_logo()
+    logo_w = TILE_SIZE + LOGO_GAP + max(wm_adv, tag_w)
+    logo_x = (width - logo_w) / 2.0
+    logo_y = 132
+    draw_logo(ctx, logo_x, logo_y, dark=True)
+
+    # amber rule under the lockup
+    rule_w = 72
+    rule_y = logo_y + TILE_SIZE + 42
+    rounded_rect(ctx, (width - rule_w) / 2.0, rule_y, rule_w, 5, 2.5)
+    ctx.set_source_rgb(*AMBER)
+    ctx.fill()
+
+    # one-line pitch, centred, mono
+    pitch = "deterministic · crash-recoverable · secure"
+    pitch_size = 30
+    pw = _text_width(FONT_MONO, pitch_size, pitch)
+    draw_text(ctx, pitch, (width - pw) / 2.0, rule_y + 62, FONT_MONO, pitch_size, CREAM)
+
+    # repo url at the bottom
+    url = "github.com/septianibnyohan/Cavesson"
+    url_size = 20
+    uw = _text_width(FONT_MONO, url_size, url)
+    draw_text(ctx, url, (width - uw) / 2.0, height - 54, FONT_MONO, url_size, MUTED_DARK)
+
+
 def main() -> None:
     OUT.mkdir(parents=True, exist_ok=True)
 
@@ -336,13 +386,23 @@ def main() -> None:
             scale=2.0,
         )
 
-    # --- Brand preview sheet ---------------------------------------------
-    preview_w, preview_h = 1280, 900
+    # --- Brand sheet (docs) ----------------------------------------------
+    sheet_w, sheet_h = 1280, 900
+    render_png(
+        OUT / "brand-sheet.png",
+        sheet_w,
+        sheet_h,
+        lambda ctx: draw_brand_sheet(ctx, sheet_w, sheet_h),
+    )
+
+    # --- GitHub social preview card (Settings -> Social preview) ----------
+    # GitHub's social preview is 1.91:1 (1280x640); other ratios get cropped.
+    social_w, social_h = 1280, 640
     render_png(
         OUT / "preview.png",
-        preview_w,
-        preview_h,
-        lambda ctx: draw_preview(ctx, preview_w, preview_h),
+        social_w,
+        social_h,
+        lambda ctx: draw_social_preview(ctx, social_w, social_h),
     )
 
     print(f"Generated brand assets in {OUT}")

@@ -16,7 +16,7 @@ pub mod episode;
 pub mod events;
 
 pub use commands::{
-    parse_launch_args, parse_slash, handle_slash, truncate_str, ApprovalChoice, ChatOptions,
+    handle_slash, parse_launch_args, parse_slash, truncate_str, ApprovalChoice, ChatOptions,
     SessionApprover, SlashAction, SlashCommand, SLASH_COMMANDS,
 };
 pub use episode::run_episode;

@@ -1,16 +1,16 @@
 //! Main agent loop: turn driving, tool execution and terminal states.
 
+use super::*;
+use crate::agent::status::{BlockedKind, StatusState};
 use crate::engine::UiEvent;
 use crate::error::{HarnessError, EXIT_BUDGET, EXIT_CANCELLED, EXIT_OK, EXIT_SECURITY};
 use crate::llm::{to_tool_defs, ChatMessage, LlmRequest, Role, ToolCall};
 use crate::memory::WorkingContext;
 use crate::security::{permission_for, Permission};
-use crate::agent::status::{BlockedKind, StatusState};
 use crate::tools::{describe_patch_targets, ToolContext};
 use crate::util::{now_millis, sha256_hex};
 use serde_json::{json, Value};
 use std::collections::HashSet;
-use super::*;
 
 impl Agent {
     pub(crate) async fn drive(
@@ -264,7 +264,11 @@ impl Agent {
                 // OSC 7501: terminal state of the run — a chat session waits
                 // for the next prompt (idle), a one-shot run is done.
                 self.status.report(
-                    if sctx.chat { StatusState::Idle } else { StatusState::Done },
+                    if sctx.chat {
+                        StatusState::Idle
+                    } else {
+                        StatusState::Done
+                    },
                     None,
                     crate::agent::status::APP_NAME,
                     None,
@@ -902,7 +906,11 @@ impl Agent {
         let _ = sm.transition_via(State::Cancelled);
         // OSC 7501: the run stopped (cancelled by the user).
         self.status.report(
-            if sctx.chat { StatusState::Idle } else { StatusState::Done },
+            if sctx.chat {
+                StatusState::Idle
+            } else {
+                StatusState::Done
+            },
             None,
             crate::agent::status::APP_NAME,
             None,

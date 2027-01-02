@@ -24,15 +24,19 @@ mod core;
 mod helpers;
 mod loop_;
 pub mod run;
-pub mod status;
 pub mod session;
 pub mod state;
+pub mod status;
 pub mod ui;
 
-pub use approval::{ApprovalDecision, ApprovalRequest, Approver, AutoApprover, DenyApprover, InteractiveApprover};
-pub use bundle::{build_router, load_session_bundle, run_command_for_replay, usable_fallback, SessionBundle};
+pub use approval::{
+    ApprovalDecision, ApprovalRequest, Approver, AutoApprover, DenyApprover, InteractiveApprover,
+};
+pub use bundle::{
+    build_router, load_session_bundle, run_command_for_replay, usable_fallback, SessionBundle,
+};
 pub use cancel::CancelHandle;
-pub use helpers::{summarize_args};
+pub use helpers::summarize_args;
 pub(crate) use helpers::{first_user_prompt, insert_tool_result, truncate, ToolPhaseOutcome};
 pub use state::{State, StateMachine};
 pub use ui::{EventSink, Ui};

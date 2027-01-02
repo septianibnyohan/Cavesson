@@ -1,15 +1,17 @@
 //! Shared CLI helpers: approver selection, outcome printing, signals, durations.
 use cavesson::agent::{Approver, AutoApprover, DenyApprover, InteractiveApprover, RunOutcome};
 use cavesson::error::{HarnessError, EXIT_CANCELLED};
-use std::io::IsTerminal;
 use cavesson::security::ApprovalMode;
 use serde_json::json;
+use std::io::IsTerminal;
 use std::sync::Arc;
 use tokio_util::sync::CancellationToken;
 
-
-
-pub(crate) fn pick_approver(mode: ApprovalMode, approve_pending: bool, json: bool) -> Arc<dyn Approver> {
+pub(crate) fn pick_approver(
+    mode: ApprovalMode,
+    approve_pending: bool,
+    json: bool,
+) -> Arc<dyn Approver> {
     if mode == ApprovalMode::Yolo || approve_pending {
         return Arc::new(AutoApprover);
     }

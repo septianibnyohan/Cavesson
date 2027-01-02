@@ -1,0 +1,39 @@
+# GitHub repository metadata: the About panel (description + website) and the
+# repository Topics. Apply it with
+#
+#     scripts/set-repo-metadata.sh --apply      # needs GITHUB_TOKEN
+#
+# or copy the values into the web UI:
+#   https://github.com/septianibnyohan/Cavesson  ->  About (gear icon)
+#
+# The social preview image is not settable through the REST API: upload
+# `social_preview` in Settings -> Social preview (1280x640 PNG, under 1 MB).
+
+repo: septianibnyohan/Cavesson
+
+description: "Cavesson — deterministic, secure, crash-recoverable AI coding agent harness (CLI) in Rust. Built-in tools + MCP, offline replay, approval modes."
+
+# Shown as "Website" in the About panel.
+homepage: "https://github.com/septianibnyohan/Cavesson/releases/latest"
+
+# GitHub Topics: lowercase, hyphenated, no spaces, at most 20.
+topics:
+  - rust
+  - ai
+  - ai-agent
+  - ai-coding-agent
+  - coding-agent
+  - agent
+  - cli
+  - tui
+  - llm
+  - mcp
+  - model-context-protocol
+  - openai
+  - anthropic
+  - developer-tools
+  - terminal
+  - rust-cli
+  - sqlite
+
+social_preview: assets/preview.png

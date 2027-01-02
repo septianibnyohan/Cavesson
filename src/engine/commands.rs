@@ -6,7 +6,9 @@
 //! ([`parse_launch_args`]). Behaviour here must not differ between front-ends —
 //! the line REPL (the `interactive`-feature `crate::chat`) and [`super::Engine`] both run through it.
 
-use crate::agent::{Agent, ApprovalDecision, ApprovalRequest, Approver, AutoApprover, DenyApprover, EventSink};
+use crate::agent::{
+    Agent, ApprovalDecision, ApprovalRequest, Approver, AutoApprover, DenyApprover, EventSink,
+};
 use crate::error::{HarnessError, Result};
 use crate::llm::{ChatMessage, Role};
 use crate::memory::WorkingContext;
@@ -26,7 +28,6 @@ use super::events::UiEvent;
 // Approvals: the UI-agnostic decision channel used by the TUI and the GUI
 // (`ApprovalChoice`, `ChannelApprover`).
 // ---------------------------------------------------------------------------
-
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ApprovalChoice {
@@ -245,7 +246,6 @@ pub(crate) fn pick_chat_approver(
 // ---------------------------------------------------------------------------
 // Slash commands
 // ---------------------------------------------------------------------------
-
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SlashCommand {
@@ -770,9 +770,15 @@ mod tests {
 
     #[test]
     fn approval_choice_parses_aliases() {
-        assert_eq!(ApprovalChoice::parse("Approve"), Some(ApprovalChoice::Approve));
+        assert_eq!(
+            ApprovalChoice::parse("Approve"),
+            Some(ApprovalChoice::Approve)
+        );
         assert_eq!(ApprovalChoice::parse("y"), Some(ApprovalChoice::Approve));
-        assert_eq!(ApprovalChoice::parse("always"), Some(ApprovalChoice::Always));
+        assert_eq!(
+            ApprovalChoice::parse("always"),
+            Some(ApprovalChoice::Always)
+        );
         assert_eq!(ApprovalChoice::parse("no"), Some(ApprovalChoice::Deny));
         assert_eq!(ApprovalChoice::parse("maybe"), None);
     }
@@ -785,20 +791,40 @@ mod tests {
         assert_eq!(parse_slash("/quit"), Some(SlashCommand::Exit));
         assert_eq!(parse_slash("/new"), Some(SlashCommand::New));
         assert_eq!(parse_slash("/clear"), Some(SlashCommand::New));
-        assert_eq!(parse_slash("/mode yolo"), Some(SlashCommand::Mode(Some("yolo".into()))));
+        assert_eq!(
+            parse_slash("/mode yolo"),
+            Some(SlashCommand::Mode(Some("yolo".into())))
+        );
         assert_eq!(parse_slash("/mode"), Some(SlashCommand::Mode(None)));
         assert_eq!(
             parse_slash("/model deepseek-flash"),
             Some(SlashCommand::Model(Some("deepseek-flash".into())))
         );
-        assert_eq!(parse_slash("/resume ses_abc"), Some(SlashCommand::Resume("ses_abc".into())));
-        assert_eq!(parse_slash("/resume"), Some(SlashCommand::Unknown("/resume requires a session id".into())));
+        assert_eq!(
+            parse_slash("/resume ses_abc"),
+            Some(SlashCommand::Resume("ses_abc".into()))
+        );
+        assert_eq!(
+            parse_slash("/resume"),
+            Some(SlashCommand::Unknown(
+                "/resume requires a session id".into()
+            ))
+        );
         assert_eq!(parse_slash("/cost"), Some(SlashCommand::Cost));
         assert_eq!(parse_slash("/compact"), Some(SlashCommand::Compact));
-        assert_eq!(parse_slash("/replay ses_1"), Some(SlashCommand::Replay("ses_1".into())));
-        assert_eq!(parse_slash("/export out.md"), Some(SlashCommand::Export(Some("out.md".into()))));
+        assert_eq!(
+            parse_slash("/replay ses_1"),
+            Some(SlashCommand::Replay("ses_1".into()))
+        );
+        assert_eq!(
+            parse_slash("/export out.md"),
+            Some(SlashCommand::Export(Some("out.md".into())))
+        );
         assert_eq!(parse_slash("/export"), Some(SlashCommand::Export(None)));
-        assert_eq!(parse_slash("/frobnicate"), Some(SlashCommand::Unknown("frobnicate".into())));
+        assert_eq!(
+            parse_slash("/frobnicate"),
+            Some(SlashCommand::Unknown("frobnicate".into()))
+        );
     }
 
     #[test]

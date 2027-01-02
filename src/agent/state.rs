@@ -3,7 +3,6 @@
 use crate::error::{HarnessError, Result};
 use serde::{Deserialize, Serialize};
 
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum State {
     Idle,

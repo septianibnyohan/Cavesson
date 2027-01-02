@@ -3,14 +3,13 @@
 //! adds its own event stream for TUI/GUI instead. Keeping one implementation is
 //! what stops `cavesson chat`, `cavesson tui` and the GUI from drifting apart.
 
-use crate::agent::Agent;
 use crate::agent::status::StatusState;
+use crate::agent::Agent;
 use serde_json::json;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use super::commands::ChatOptions;
-
 
 /// Run one user prompt as a single episode of an already-open session. This is
 /// the *only* episode implementation shared by every front-end; `Engine` adds

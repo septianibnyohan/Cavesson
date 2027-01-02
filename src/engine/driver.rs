@@ -22,11 +22,10 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use super::commands::{
-    parse_slash, handle_slash, ApprovalChoice, ChannelApprover, ChatOptions, SlashAction,
+    handle_slash, parse_slash, ApprovalChoice, ChannelApprover, ChatOptions, SlashAction,
     SLASH_COMMANDS,
 };
 use super::events::{EngineInfo, HistoryItem, UiEvent};
-
 
 #[derive(Debug, Clone)]
 struct Meta {

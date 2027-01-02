@@ -851,11 +851,7 @@ fn parse_env_line(line: &str) -> Option<(String, String)> {
     let t = t.strip_prefix("export ").unwrap_or(t).trim();
     let (k, v) = t.split_once('=')?;
     let key = k.trim();
-    if key.is_empty()
-        || !key
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '_')
-    {
+    if key.is_empty() || !key.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
         return None;
     }
     let mut val = v.trim().to_string();
@@ -1070,15 +1066,9 @@ mod tests {
     #[test]
     fn provider_env_var_matches_provider() {
         use ProviderKind::*;
-        assert_eq!(
-            api_key_env_for_provider(Anthropic),
-            "ANTHROPIC_API_KEY"
-        );
+        assert_eq!(api_key_env_for_provider(Anthropic), "ANTHROPIC_API_KEY");
         // Chosen kind wins over the base_url host (OpenAI-compatible DeepSeek).
-        assert_eq!(
-            api_key_env_for_provider(Openai),
-            "OPENAI_API_KEY"
-        );
+        assert_eq!(api_key_env_for_provider(Openai), "OPENAI_API_KEY");
         assert_eq!(api_key_env_for_provider(Mock), "AGENT_API_KEY");
         assert_eq!(
             provider_preset("deepseek").unwrap().api_key_env,
@@ -1092,10 +1082,7 @@ mod tests {
             provider_preset("openrouter").unwrap().api_key_env,
             "OPENROUTER_API_KEY"
         );
-        assert_eq!(
-            provider_preset("groq").unwrap().api_key_env,
-            "GROQ_API_KEY"
-        );
+        assert_eq!(provider_preset("groq").unwrap().api_key_env, "GROQ_API_KEY");
     }
 
     #[test]

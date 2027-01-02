@@ -2,9 +2,9 @@
 
 use super::*;
 use crate::config::{repo_hash as compute_repo_hash, Config};
-use crate::mcp::McpHub;
 use crate::error::HarnessError;
 use crate::llm::build_provider;
+use crate::mcp::McpHub;
 use crate::memory::MemoryManager;
 use crate::security::WorkspaceJail;
 use serde_json::Value;

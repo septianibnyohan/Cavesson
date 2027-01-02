@@ -8,15 +8,16 @@ use std::path::Path;
 use std::sync::Arc;
 use tokio_util::sync::CancellationToken;
 
-
 use super::*;
 
 /// `cavesson replay <session_id>` — replay a completed session (mock|live).
-pub(crate) async fn cmd_replay(root: &Path,
+pub(crate) async fn cmd_replay(
+    root: &Path,
     session_id: String,
     mode: String,
     verify_hash: bool,
-    json: bool) -> cavesson::error::Result<i32> {
+    json: bool,
+) -> cavesson::error::Result<i32> {
     let mode = match mode.to_ascii_lowercase().as_str() {
         "mock" => ReplayMode::Mock,
         "live" => ReplayMode::Live,

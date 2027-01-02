@@ -5,11 +5,12 @@ use cavesson::observe;
 use std::path::Path;
 use tokio_util::sync::CancellationToken;
 
-
 use super::*;
 
 /// `cavesson run --prompt ...` — start a new agent session.
-pub(crate) async fn cmd_run(root: &Path,
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn cmd_run(
+    root: &Path,
     prompt: String,
     session: Option<String>,
     mode: Option<String>,
@@ -19,7 +20,8 @@ pub(crate) async fn cmd_run(root: &Path,
     provider: Option<String>,
     model: Option<String>,
     base_url: Option<String>,
-    approve_pending: bool) -> cavesson::error::Result<i32> {
+    approve_pending: bool,
+) -> cavesson::error::Result<i32> {
     let overrides = CliOverrides {
         mode,
         provider,
@@ -48,12 +50,14 @@ pub(crate) async fn cmd_run(root: &Path,
     Ok(outcome.exit_code)
 }
 /// `cavesson resume <session_id>` — resume from the latest checkpoint.
-pub(crate) async fn cmd_resume(root: &Path,
+pub(crate) async fn cmd_resume(
+    root: &Path,
     session_id: String,
     approve_pending: bool,
     json: bool,
     max_turns: Option<u32>,
-    timeout: Option<u64>) -> cavesson::error::Result<i32> {
+    timeout: Option<u64>,
+) -> cavesson::error::Result<i32> {
     let overrides = CliOverrides {
         max_turns,
         timeout_ms: timeout,

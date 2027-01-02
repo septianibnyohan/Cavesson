@@ -1,15 +1,15 @@
 //! Chat sessions, episodes and runtime switches.
 
-use crate::error::EXIT_OK;
+use super::*;
+use crate::agent::status::StatusState;
 use crate::error::HarnessError;
+use crate::error::EXIT_OK;
 use crate::llm::{build_provider, ChatMessage, ModelRouter, Role};
 use crate::memory::WorkingContext;
 use crate::security::ApprovalMode;
-use crate::agent::status::StatusState;
 use crate::util::{random_id, sha256_hex};
 use serde_json::json;
 use std::time::Duration;
-use super::*;
 
 impl Agent {
     // ------------------------------------------------------------------ chat / episodes

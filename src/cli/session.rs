@@ -7,12 +7,13 @@ use std::path::Path;
 
 use serde_json::json;
 
-
 use super::*;
 
 /// `cavesson sessions ...` — inspect or prune stored sessions.
-pub(crate) async fn cmd_sessions(root: &Path,
-    command: SessionsCmd) -> cavesson::error::Result<i32> {
+pub(crate) async fn cmd_sessions(
+    root: &Path,
+    command: SessionsCmd,
+) -> cavesson::error::Result<i32> {
     let loaded = config::load(root, &CliOverrides::default())?;
     let cfg = loaded.config;
     let store = Store::open(&store_path(root, &cfg))?;
@@ -107,7 +108,15 @@ pub(crate) async fn cmd_sessions(root: &Path,
                 }
                 println!("\nllm_traces ({}):", traces.len());
                 for t in &traces {
-                    println!("  #{} turn={} ttft_provider={:?}ms ttft_local={:?}ms in={:?} out={:?}", t.id, t.turn_id, t.ttft_provider_ms, t.ttft_local_overhead_ms, t.input_tokens, t.output_tokens);
+                    println!(
+                        "  #{} turn={} ttft_provider={:?}ms ttft_local={:?}ms in={:?} out={:?}",
+                        t.id,
+                        t.turn_id,
+                        t.ttft_provider_ms,
+                        t.ttft_local_overhead_ms,
+                        t.input_tokens,
+                        t.output_tokens
+                    );
                 }
             }
             Ok(EXIT_OK)
@@ -115,17 +124,14 @@ pub(crate) async fn cmd_sessions(root: &Path,
         SessionsCmd::Prune { older_than, json } => {
             let dur = parse_duration(&older_than)?;
             let cutoff = chrono::Utc::now()
-                - chrono::Duration::from_std(dur)
-                    .unwrap_or_else(|_| chrono::Duration::days(30));
+                - chrono::Duration::from_std(dur).unwrap_or_else(|_| chrono::Duration::days(30));
             let cutoff_iso = cutoff.to_rfc3339();
             let removed = store.prune_sessions(&cutoff_iso)?;
             let expired_mem = store.prune_expired_memory()?;
             // Also enforce log retention.
             let log_dir = observe::log_dir(root, &cfg);
-            let logs_removed = observe::enforce_log_retention(
-                &log_dir,
-                cfg.observability.log_retention_days,
-            );
+            let logs_removed =
+                observe::enforce_log_retention(&log_dir, cfg.observability.log_retention_days);
             if json {
                 println!(
                     "{}",

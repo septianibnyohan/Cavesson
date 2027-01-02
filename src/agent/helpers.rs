@@ -13,7 +13,11 @@ pub(crate) enum ToolPhaseOutcome {
 /// Insert a tool result message right after the assistant message that
 /// requested the tool call (and after any sibling results), preserving
 /// conversation order.
-pub(crate) fn insert_tool_result(messages: &mut Vec<ChatMessage>, tool_call_id: &str, content: String) {
+pub(crate) fn insert_tool_result(
+    messages: &mut Vec<ChatMessage>,
+    tool_call_id: &str,
+    content: String,
+) {
     let pos = messages.iter().position(|m| {
         m.role == Role::Assistant && m.tool_calls.iter().any(|tc| tc.id == tool_call_id)
     });

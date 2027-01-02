@@ -3,8 +3,10 @@
 //! popup and a "new messages" jump button. Pure FLTK drawing, no webview.
 
 use crate::markdown::{self, InlineKind, MdBlock};
-use crate::theme::{self, ACCENT, ACCENT_INK, BAD, BG, CODE, ERROR_BG, ERROR_LINE, FAIL_LINE,
-                   LINE, MUTED, OK, PANEL, PANEL2, TEXT, WARN};
+use crate::theme::{
+    self, ACCENT, ACCENT_INK, BAD, BG, CODE, ERROR_BG, ERROR_LINE, FAIL_LINE, LINE, MUTED, OK,
+    PANEL, PANEL2, TEXT, WARN,
+};
 use fltk::enums::{Align, Color, Event, Font, FrameType};
 use fltk::group::Group;
 use fltk::prelude::*;
@@ -430,12 +432,7 @@ fn layout_assistant(src: &str, inner_w: i32) -> (Vec<VLine>, i32) {
                 }
                 b.push_line(8, 4, Vec::new(), Some(PANEL));
                 if !lang.is_empty() {
-                    let runs = plain_runs(
-                        &lang.to_uppercase(),
-                        theme::BODY_BOLD,
-                        11,
-                        MUTED,
-                    );
+                    let runs = plain_runs(&lang.to_uppercase(), theme::BODY_BOLD, 11, MUTED);
                     b.push_line(12, 16, runs, Some(PANEL));
                 }
                 for line in text.split('\n') {
@@ -474,12 +471,7 @@ fn layout_user(text: &str, inner_w: i32) -> (Vec<VLine>, i32, i32, i32) {
     (b.lines, b.y, bubble_x, bubble_w)
 }
 
-fn layout_tool(
-    name: &str,
-    summary: &str,
-    status: &ToolStatus,
-    inner_w: i32,
-) -> (Vec<VLine>, i32) {
+fn layout_tool(name: &str, summary: &str, status: &ToolStatus, inner_w: i32) -> (Vec<VLine>, i32) {
     let (icon, icon_color) = match status {
         ToolStatus::Running => ("●", WARN),
         ToolStatus::Ok(_) => ("✓", OK),
@@ -582,12 +574,21 @@ fn layout_divider(text: &str, inner_w: i32) -> (Vec<VLine>, i32) {
     let runs = plain_runs(text, theme::BODY, 12, MUTED);
     let w: i32 = runs.iter().map(|r| text_w(&r.text, r.font, r.size)).sum();
     let x = ((inner_w - w) / 2).max(0);
-    (vec![VLine { dy: 0, h: 22, x, runs, bg: None }], 22)
+    (
+        vec![VLine {
+            dy: 0,
+            h: 22,
+            x,
+            runs,
+            bg: None,
+        }],
+        22,
+    )
 }
 
 fn layout_all(items: &[ChatItem], width: i32) -> Cache {
     let avail = (width - SCROLLBAR_W).max(160);
-    let inner_w = (avail - 2 * PAD_X).min(MAX_CONTENT_W - 2 * PAD_X).max(120);
+    let inner_w = (avail - 2 * PAD_X).clamp(120, MAX_CONTENT_W - 2 * PAD_X);
     let content_left = ((avail - inner_w) / 2).max(4);
 
     let mut laid = Vec::new();
@@ -599,15 +600,32 @@ fn layout_all(items: &[ChatItem], width: i32) -> Cache {
         let (kind, lines, h) = match item {
             ChatItem::User(text) => {
                 let (lines, h, bx, bw) = layout_user(text, inner_w);
-                (LaidKind::User { bubble_x: bx, bubble_w: bw }, lines, h)
+                (
+                    LaidKind::User {
+                        bubble_x: bx,
+                        bubble_w: bw,
+                    },
+                    lines,
+                    h,
+                )
             }
             ChatItem::Assistant(text) => {
                 let (lines, h) = layout_assistant(text, inner_w);
                 (LaidKind::Assistant, lines, h)
             }
-            ChatItem::Tool { name, summary, status } => {
+            ChatItem::Tool {
+                name,
+                summary,
+                status,
+            } => {
                 let (lines, h) = layout_tool(name, summary, status, inner_w);
-                (LaidKind::Tool { fail: matches!(status, ToolStatus::Fail(_)) }, lines, h)
+                (
+                    LaidKind::Tool {
+                        fail: matches!(status, ToolStatus::Fail(_)),
+                    },
+                    lines,
+                    h,
+                )
             }
             ChatItem::Notice(text) => {
                 let (lines, h) = layout_notice(text, inner_w);
@@ -894,8 +912,12 @@ fn draw_chat(g: &mut Group, st: &mut ChatState) {
     *jump_rect = None;
 
     let Some(cache) = cache.as_ref() else { return };
-    let (laid, total_h, content_left, content_w) =
-        (&cache.laid, cache.total_h, cache.content_left, cache.content_w);
+    let (laid, total_h, content_left, content_w) = (
+        &cache.laid,
+        cache.total_h,
+        cache.content_left,
+        cache.content_w,
+    );
     let scroll = *scroll;
 
     if laid.is_empty() {
@@ -1166,12 +1188,15 @@ impl ChatView {
 
     /// Any tool still marked running becomes "done" (used at episode end).
     pub fn settle_running_tools(&self) {
-        let has_running = self
-            .state
-            .borrow()
-            .items
-            .iter()
-            .any(|it| matches!(it, ChatItem::Tool { status: ToolStatus::Running, .. }));
+        let has_running = self.state.borrow().items.iter().any(|it| {
+            matches!(
+                it,
+                ChatItem::Tool {
+                    status: ToolStatus::Running,
+                    ..
+                }
+            )
+        });
         if has_running {
             self.mutate(|st| {
                 for it in &mut st.items {

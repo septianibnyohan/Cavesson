@@ -7,7 +7,6 @@ use std::path::Path;
 use cavesson::mcp;
 use std::sync::Arc;
 
-
 use super::*;
 
 /// `cavesson mcp ...` — manage the MCP server allowlist.
@@ -22,12 +21,7 @@ pub(crate) async fn cmd_mcp(root: &Path, command: McpCmd) -> cavesson::error::Re
                 for s in &cfg.mcp.servers {
                     println!(
                         "{:<20} {:<6} {:<30} timeout={}ms args={:?} env_allowlist={:?}",
-                        s.name,
-                        s.transport,
-                        s.command,
-                        s.timeout_ms,
-                        s.args,
-                        s.env_allowlist
+                        s.name, s.transport, s.command, s.timeout_ms, s.args, s.env_allowlist
                     );
                 }
             }
@@ -39,8 +33,7 @@ pub(crate) async fn cmd_mcp(root: &Path, command: McpCmd) -> cavesson::error::Re
             args,
             timeout_ms,
         } => {
-            let path =
-                mcp::add_server_to_config(root, &name, &command, &args, timeout_ms)?;
+            let path = mcp::add_server_to_config(root, &name, &command, &args, timeout_ms)?;
             println!(
                 "added MCP server '{}' to allowlist ({})",
                 name,

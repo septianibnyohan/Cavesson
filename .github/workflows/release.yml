@@ -12,48 +12,11 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  # Portability gate: Linux blocks the run, macOS/Windows failures are reported
-  # without stopping a release from being published.
-  test:
-    name: test (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    continue-on-error: ${{ matrix.os != 'ubuntu-22.04' }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-22.04, macos-15-intel, windows-2022]
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-      - name: Install GUI build prerequisites (Linux)
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends cmake pkg-config \
-            libx11-dev libxft-dev libxinerama-dev libxcursor-dev libxfixes-dev \
-            libxext-dev libxrender-dev libfontconfig1-dev libfreetype-dev \
-            libpng-dev zlib1g-dev libpango1.0-dev libcairo2-dev libglib2.0-dev
-      - name: cargo test (engine + CLI)
-        run: cargo test --locked
-      - name: cargo test (TUI)
-        run: cargo test --locked --manifest-path tui/Cargo.toml
-      - name: cargo test (GUI)
-        shell: bash
-        run: |
-          if [ "$RUNNER_OS" = "Linux" ]; then
-            cargo test --locked --manifest-path gui/Cargo.toml
-          else
-            cargo test --locked --manifest-path gui/Cargo.toml --features bundled
-          fi
-
-  version:
-    name: version consistency
-    runs-on: ubuntu-22.04
-    steps:
-      - uses: actions/checkout@v4
-      - name: Versions in Cargo.toml / Cargo.lock agree
-        run: scripts/sync-version.sh --check
+  # Same checks as CI (fmt, clippy, version, tests on Linux/macOS/Windows),
+  # reused so a tag cannot be released from a red commit.
+  ci:
+    name: ci
+    uses: ./.github/workflows/ci.yml
 
   linux:
     name: linux (${{ matrix.target }})
@@ -151,7 +114,7 @@ jobs:
 
   publish:
     name: publish GitHub release
-    needs: [linux, macos, windows]
+    needs: [ci, linux, macos, windows]
     # Manual runs (workflow_dispatch) only build artifacts; a GitHub Release is
     # published for tag pushes (v*).
     if: startsWith(github.ref, 'refs/tags/')

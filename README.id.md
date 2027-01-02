@@ -1,5 +1,11 @@
 # cavesson
 
+<p align="center">
+  <a href="https://github.com/septianibnyohan/Cavesson/actions/workflows/ci.yml"><img src="https://github.com/septianibnyohan/Cavesson/actions/workflows/ci.yml/badge.svg?branch=main" alt="Status CI (main)"></a>
+  <a href="https://github.com/septianibnyohan/Cavesson/releases/latest"><img src="https://img.shields.io/github/v/release/septianibnyohan/Cavesson" alt="Rilis terbaru"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="Lisensi: MIT"></a>
+</p>
+
 **Bahasa Indonesia** · [English](README.md)
 
 <p align="center">
@@ -118,10 +124,13 @@ scripts/package-windows.ps1              # zip ketiga .exe (PowerShell)
 scripts/build-windows-cross.sh           # zip ketiga .exe dari Linux (zig, tanpa Windows)
 ```
 
-Otomasi: `.github/workflows/release.yml` jalan saat tag `v*` di-push (atau manual via
-`workflow_dispatch`), membangun artefak di atas lalu menerbitkan GitHub Release beserta
-`SHA256SUMS`. Job `test` menjalankan `cargo test` di Linux, macOS dan Windows; job
-`publish` memeriksa dulu tag == versi di `Cargo.toml` (`scripts/sync-version.sh --check`).
+Otomasi: `.github/workflows/ci.yml` jalan di setiap push ke `main` dan setiap pull request
+(job `fmt`, `clippy -D warnings`, `version`, `test` di Linux/macOS/Windows).
+`.github/workflows/release.yml` jalan saat tag `v*` di-push (atau manual via
+`workflow_dispatch`), memanggil `ci.yml` sebagai reusable workflow, membangun artefak di
+atas lalu menerbitkan GitHub Release beserta `SHA256SUMS`. Job `publish` bergantung pada
+`ci` (jadi test gagal = tidak rilis) dan memeriksa tag == versi di `Cargo.toml`
+(`scripts/sync-version.sh --check`).
 
 Catatan per platform:
 
@@ -376,7 +385,7 @@ assets/demo/
 ## Testing
 
 ```bash
-cargo test                      # 64 unit + 1 bin + 30 integration test
+cargo test                      # 82 unit + 1 bin + 52 integration test
 cargo clippy --all-targets      # bersih tanpa warning
 ```
 

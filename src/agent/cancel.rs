@@ -46,4 +46,3 @@ impl CancelHandle {
         self.current().is_cancelled()
     }
 }
-

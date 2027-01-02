@@ -16,7 +16,8 @@ deep-ink tile.
 | `favicon.ico` | Web favicon (16, 32, 48, 64 px, PNG payloads) |
 | `logo.svg` / `logo.png` | Primary horizontal lockup for light backgrounds (PNG at 2×) |
 | `logo-inverse.svg` / `logo-inverse.png` | Horizontal lockup for dark backgrounds (PNG at 2×) |
-| `preview.png` | Brand sheet — lockups, icon sizes, palette |
+| `preview.png` | Social preview card (1280×640) — GitHub Settings → Social preview |
+| `brand-sheet.png` | Brand sheet — lockups, icon sizes, palette |
 | `demo/cavesson-demo.gif` | Demo screencast of `cavesson chat` (hero image at the top of README.md) |
 | `demo/cavesson-demo.png` | Poster frame of that screencast (static fallback) |
 | `demo/cavesson-tui.png` | Full-screen TUI screenshot with the approval dialog open |
@@ -57,7 +58,7 @@ identically without the Fira Sans fonts installed.
 Assets are generated, not hand-edited:
 
 ```bash
-python3 scripts/generate-brand-assets.py     # icons, logos, favicon, preview
+python3 scripts/generate-brand-assets.py     # icons, logos, favicon, sheet, social preview
 cargo build --release && python3 scripts/record-demo.py   # demo GIF + TUI screenshot
 ```
 

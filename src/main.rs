@@ -85,9 +85,7 @@ async fn run_cli(cli: Cli) -> cavesson::error::Result<i32> {
             json,
             max_turns,
             timeout,
-        } => {
-            cli::cmd_resume(&root, session_id, approve_pending, json, max_turns, timeout).await
-        }
+        } => cli::cmd_resume(&root, session_id, approve_pending, json, max_turns, timeout).await,
         Commands::Replay {
             session_id,
             mode,
@@ -135,4 +133,3 @@ fn main() -> std::process::ExitCode {
     let code = rt.block_on(async_main(cli));
     std::process::ExitCode::from(code as u8)
 }
-

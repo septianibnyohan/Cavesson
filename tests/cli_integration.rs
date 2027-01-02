@@ -1014,7 +1014,10 @@ fn config_wizard_edits_provider_and_stores_api_key_in_env_file() {
     // Chosen kind is openai, so the key aligns to OPENAI_API_KEY even though
     // base_url points at an OpenAI-compatible DeepSeek endpoint.
     assert_eq!(provider["api_key_env"].as_str(), Some("OPENAI_API_KEY"));
-    assert!(provider.get("api_key").is_none(), "key must not be in config");
+    assert!(
+        provider.get("api_key").is_none(),
+        "key must not be in config"
+    );
     assert!(!cfg.contains("sk-test-1234567890"));
 
     // Key saved to the 0600 env file, not the config.
@@ -1066,7 +1069,10 @@ fn config_wizard_without_repo_config_writes_global_and_blank_key_is_ok() {
     let text = fs::read_to_string(&global).unwrap();
     let v: toml::Value = toml::from_str(&text).unwrap();
     assert_eq!(v["provider"]["kind"].as_str(), Some("openai"));
-    assert_eq!(v["provider"]["api_key_env"].as_str(), Some("OPENAI_API_KEY"));
+    assert_eq!(
+        v["provider"]["api_key_env"].as_str(),
+        Some("OPENAI_API_KEY")
+    );
     assert!(!text.contains("sk-"));
     assert!(!repo.home().join(".config/cavesson/env").exists());
 }
@@ -1105,10 +1111,7 @@ fn config_wizard_preset_uses_providers_own_env_var() {
         Some("https://openrouter.ai/api/v1")
     );
     assert_eq!(provider["model"].as_str(), Some("openai/gpt-4o-mini"));
-    assert_eq!(
-        provider["api_key_env"].as_str(),
-        Some("OPENROUTER_API_KEY")
-    );
+    assert_eq!(provider["api_key_env"].as_str(), Some("OPENROUTER_API_KEY"));
     let env_file = repo.home().join(".config/cavesson/env");
     let env_text = fs::read_to_string(&env_file).unwrap();
     assert!(

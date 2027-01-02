@@ -17,9 +17,7 @@ pub(crate) fn prompt_config_line(prompt: &str) -> Result<String> {
                 .into(),
         ));
     }
-    Ok(line
-        .trim_end_matches(['\r', '\n'])
-        .to_string())
+    Ok(line.trim_end_matches(['\r', '\n']).to_string())
 }
 
 /// Read a secret without echoing its characters. When stdin is a terminal the
@@ -252,9 +250,8 @@ pub(crate) fn run_config_wizard(root: &Path, want_repo: bool, want_global: bool)
             .parse()
             .map_err(|e: HarnessError| HarnessError::Config(e.to_string()))?
     };
-    let explicit_preset = preset.filter(|p| {
-        !kind_was_default && !matches!(p.name, "openai" | "anthropic" | "mock")
-    });
+    let explicit_preset =
+        preset.filter(|p| !kind_was_default && !matches!(p.name, "openai" | "anthropic" | "mock"));
     let kind_changed = kind != current.kind;
     let (hint_base, hint_model) = match preset {
         Some(p) => (p.base_url, p.model),

@@ -20,7 +20,8 @@ mod theme;
 use cavesson::agent::EventSink;
 use cavesson::engine::{parse_launch_args, ApprovalChoice, Boot, Engine, EngineInfo, UiEvent};
 use cavesson::store::SessionRecord;
-use chat::{ChatView};
+use chat::ChatView;
+use fltk::app;
 use fltk::button::Button;
 use fltk::enums::{Align, CallbackTrigger, Color, Event, FrameType, Key, Shortcut};
 use fltk::frame::Frame;
@@ -29,7 +30,6 @@ use fltk::image::PngImage;
 use fltk::prelude::*;
 use fltk::text::{TextBuffer, TextDisplay, TextEditor, WrapMode};
 use fltk::window::Window;
-use fltk::app;
 use sessions::{SessionList, SessionRow};
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -103,11 +103,7 @@ fn frame_label(text: &str, color: Color, size: i32, bold: bool, align: Align) ->
     f.set_label(text);
     f.set_label_color(color);
     f.set_label_size(size);
-    f.set_label_font(if bold {
-        theme::BODY_BOLD
-    } else {
-        theme::BODY
-    });
+    f.set_label_font(if bold { theme::BODY_BOLD } else { theme::BODY });
     f.set_align(align);
     f
 }
@@ -117,11 +113,7 @@ fn style_button(b: &mut Button, bg: Color, fg: Color, bold: bool) {
     b.set_color(bg);
     b.set_label_color(fg);
     b.set_label_size(14);
-    b.set_label_font(if bold {
-        theme::BODY_BOLD
-    } else {
-        theme::BODY
-    });
+    b.set_label_font(if bold { theme::BODY_BOLD } else { theme::BODY });
     b.clear_visible_focus();
     b.set_align(Align::Center | Align::Inside);
 }
@@ -178,7 +170,8 @@ fn apply_info(app: &Rc<RefCell<App>>, info: EngineInfo) {
         _ => MUTED,
     };
     a.mode_lbl.set_label_color(mode_col);
-    a.model_lbl.set_label(&format!(" {}:{} ", info.provider, info.model));
+    a.model_lbl
+        .set_label(&format!(" {}:{} ", info.provider, info.model));
     a.usage_lbl.set_label(&format!(
         "{} turn(s) · {} in / {} out tokens · ${:.4}",
         info.turns, info.input_tokens, info.output_tokens, info.cost_usd
@@ -188,8 +181,7 @@ fn apply_info(app: &Rc<RefCell<App>>, info: EngineInfo) {
     let repo_name = info
         .repo_root
         .split('/')
-        .filter(|s| !s.is_empty())
-        .last()
+        .rfind(|s| !s.is_empty())
         .unwrap_or("")
         .to_string();
     a.win.set_label(&format!("Cavesson — {}", repo_name));
@@ -202,11 +194,7 @@ fn render_sessions(app: &Rc<RefCell<App>>, sessions: &[SessionRecord], active: O
     let rows: Vec<SessionRow> = sessions
         .iter()
         .map(|s| {
-            let title = s
-                .prompt
-                .split_whitespace()
-                .collect::<Vec<_>>()
-                .join(" ");
+            let title = s.prompt.split_whitespace().collect::<Vec<_>>().join(" ");
             let title = if title.is_empty() {
                 "(empty session)".to_string()
             } else {
@@ -657,7 +645,13 @@ fn show_fatal(_fltk_app: &app::App, err: &str) {
         Align::Left | Align::Inside,
     );
     col.fixed(&head, 28);
-    let _msg = frame_label(err, TEXT, 14, false, Align::Left | Align::Inside | Align::Wrap);
+    let _msg = frame_label(
+        err,
+        TEXT,
+        14,
+        false,
+        Align::Left | Align::Inside | Align::Wrap,
+    );
     let mut quit = Button::default().with_label("Quit");
     style_button(&mut quit, ACCENT, ACCENT_INK, true);
     quit.set_callback(|_| app::quit());
@@ -697,7 +691,9 @@ fn main() {
     }
 
     // ---- widgets ---------------------------------------------------------
-    let mut win = Window::default().with_size(1120, 780).with_label("Cavesson");
+    let mut win = Window::default()
+        .with_size(1120, 780)
+        .with_label("Cavesson");
     win.set_color(BG);
     if let Ok(icon) = PngImage::from_data(include_bytes!("../icons/32x32.png")) {
         win.set_icon(Some(icon));
@@ -720,13 +716,7 @@ fn main() {
         icon_frame.set_image(Some(icon));
     }
     brand.fixed(&icon_frame, 32);
-    let _brand_lbl = frame_label(
-        "cavesson",
-        TEXT,
-        17,
-        true,
-        Align::Left | Align::Inside,
-    );
+    let _brand_lbl = frame_label("cavesson", TEXT, 17, true, Align::Left | Align::Inside);
     brand.end();
     side.fixed(&brand, 38);
 
@@ -803,8 +793,20 @@ fn main() {
     let mut stat = Flex::default().row();
     stat.set_pad(8);
     stat.set_margins(24, 0, 24, 8);
-    let busy_lbl = frame_label("", ACCENT, 12, false, Align::Left | Align::Center | Align::Inside);
-    let usage_lbl = frame_label("", MUTED, 12, false, Align::Right | Align::Center | Align::Inside);
+    let busy_lbl = frame_label(
+        "",
+        ACCENT,
+        12,
+        false,
+        Align::Left | Align::Center | Align::Inside,
+    );
+    let usage_lbl = frame_label(
+        "",
+        MUTED,
+        12,
+        false,
+        Align::Right | Align::Center | Align::Inside,
+    );
     stat.fixed(&busy_lbl, 300);
     stat.end();
     main_col.fixed(&stat, 26);
@@ -1005,7 +1007,6 @@ fn main() {
     }
     {
         // approval dialog buttons
-        let tx = tx;
         let a = app_rc.borrow().approval.approve.clone();
         let mut a = a;
         let tx1 = tx;
@@ -1018,7 +1019,6 @@ fn main() {
     }
     {
         // y / a / n / Esc inside the approval dialog
-        let tx = tx;
         let mut dlg = app_rc.borrow().approval.win.clone();
         dlg.super_handle_first(false);
         dlg.handle(move |_, ev| {

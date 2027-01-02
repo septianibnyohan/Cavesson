@@ -116,6 +116,9 @@ mod tests {
         .unwrap();
         assert_eq!(v["type"], "tool_finished");
         assert_eq!(v["ok"], false);
-        assert_eq!(serde_json::to_value(UiEvent::EndText).unwrap()["type"], "end_text");
+        assert_eq!(
+            serde_json::to_value(UiEvent::EndText).unwrap()["type"],
+            "end_text"
+        );
     }
 }
