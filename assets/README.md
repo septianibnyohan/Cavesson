@@ -17,6 +17,9 @@ deep-ink tile.
 | `logo.svg` / `logo.png` | Primary horizontal lockup for light backgrounds (PNG at 2×) |
 | `logo-inverse.svg` / `logo-inverse.png` | Horizontal lockup for dark backgrounds (PNG at 2×) |
 | `preview.png` | Brand sheet — lockups, icon sizes, palette |
+| `demo/cavesson-demo.gif` | Demo screencast of `cavesson chat` (hero image at the top of README.md) |
+| `demo/cavesson-demo.png` | Poster frame of that screencast (static fallback) |
+| `demo/cavesson-tui.png` | Full-screen TUI screenshot with the approval dialog open |
 
 All SVGs are self-contained (text is converted to glyph paths), so they render
 identically without the Fira Sans fonts installed.
@@ -54,7 +57,15 @@ identically without the Fira Sans fonts installed.
 Assets are generated, not hand-edited:
 
 ```bash
-python3 scripts/generate-brand-assets.py
+python3 scripts/generate-brand-assets.py     # icons, logos, favicon, preview
+cargo build --release && python3 scripts/record-demo.py   # demo GIF + TUI screenshot
 ```
 
-Requires `python3-cairo` and the Fira Sans / Fira Mono fonts.
+`generate-brand-assets.py` requires `python3-cairo` and the Fira Sans / Fira Mono fonts.
+
+`record-demo.py` runs the *real* `cavesson` binary against a throw-away demo repo with the
+offline `mock` provider, captures the coloured output through a pty and renders it with
+cairo (the TUI picture comes from ratatui's `TestBackend` via
+`cargo run --example screenshot --manifest-path tui/Cargo.toml`). It needs `python3-cairo`,
+`ffmpeg`, fontconfig (`fc-list`) and the Fira / DejaVu fonts. Session ids and mock tool
+timings are normalised so re-recording is stable.

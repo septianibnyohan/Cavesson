@@ -19,6 +19,7 @@
 pub mod app;
 pub mod input;
 pub mod runner;
+pub mod screenshot;
 pub mod text;
 pub mod theme;
 pub mod view;

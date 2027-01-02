@@ -307,3 +307,22 @@ fn history_loads_user_assistant_and_tools() {
         s
     );
 }
+
+#[test]
+fn demo_screenshot_contains_the_conversation_and_the_approval_dialog() {
+    let ansi = crate::screenshot::demo_ansi(100, 26);
+    let plain: String = ansi
+        .split("\x1b[")
+        .map(|chunk| match chunk.find('m') {
+            Some(i) => &chunk[i + 1..],
+            None => chunk,
+        })
+        .collect();
+    assert!(plain.contains("cavesson"), "{}", plain);
+    assert!(plain.contains(crate::screenshot::DEMO_PROMPT), "{}", plain);
+    assert!(plain.contains("approval required"), "{}", plain);
+    assert!(plain.contains("list_dir"), "{}", plain);
+    assert!(plain.contains("[y] approve"), "{}", plain);
+    // one line per row, each styled
+    assert_eq!(plain.lines().count(), 26);
+}
